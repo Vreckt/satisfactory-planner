@@ -39,7 +39,8 @@ TypeScript strict, three.js, Vite. Aucun framework d'interface. Imports avec l'e
 | `src/links.ts` | Liaisons entre lignes, stocks et étages (`relink`, `unlink`) |
 | `src/maze.ts` | Recherche de chemin horizontale pour les liaisons (A*) |
 | `src/pumps.ts` | Pression des liquides et pompes des liaisons (`placePumps`, `dryPipes`) |
-| `src/factory.worker.ts` | Lance `rebuild` en tâche de fond |
+| `src/standard.ts` | Usine standard : tailles d'un produit (`sizesOf`), puis usine complète dans un plan neuf (`standardPlan`) |
+| `src/factory.worker.ts` | Lance `rebuild` ou `standardPlan` en tâche de fond (`answerJob`) |
 | `src/builder.ts` | Outils communs aux deux implantations |
 | `src/view.ts` | Volumes 3D et étiquettes ; modèles du jeu si « Textures du jeu » est coché, sinon schéma |
 | `src/assets.ts` | Lecture de `game-assets.bin` : modèles, textures, matériaux |
@@ -65,7 +66,10 @@ Tout sauf `view.ts`, `assets.ts` et `main.ts` est sans rendu ni DOM, donc testab
 
 - `plan.factory` : terrain, étages, `slabs` (fondations posées), `links` (éléments de liaison) et `lines`. Chaque `Production` garde ses réglages et ses `ids`, seuls éléments remplacés quand elle change. Lu par `parseFactory` ; un ancien `plan.site` devient une usine d'une ligne (`fromSite`).
 - `rebuild` ne modifie pas le plan reçu et ne refait que les lignes touchées, plus un fournisseur sans départ relié (`also`). Il refait ensuite toutes les liaisons et le sol. Une impossibilité lève `GenerateError`, une liaison impossible donne une note.
+- `Change.empty` vide un étage : ses lignes, ce qui y est posé à la main sur le terrain (`handmade`) et, au rez-de-chaussée, les stocks. Avec `collect`, `layMade` y remet aussitôt les conteneurs des produits des autres étages.
 - Orientation : `turnFactory` pivote toute l'usine sans rien refaire et note les quarts de tour dans `factory.r`. `rebuild` remet alors le plan droit (`turnPlan`, autour de l'origine), appelle `build`, puis le retourne : terrain, `zone` et côtés des stocks sont donnés dans le sens visible, `build` ne voit que le sens droit. `route` départage les tracés égaux selon les axes : `turnPlan` écrit les virages dans `pts` quand le tracé changerait.
+- Fenêtre d'une ligne (`#site`) : quatre étapes (`goStep`), bandeau de résultat toujours visible (`siteState`). `fixStep` déduit l'étape à corriger du **texte** des `GenerateError` : le revoir si un message change.
+- Panneau de droite (`main.ts`) : quatre onglets (`showPane`). `followSelection` ouvre « Sélection » quand la sélection change ; mettre `stay` à vrai avant `refresh` si elle est faite depuis le panneau. Parties repliables par `fold`, actions secondaires par `showMenu` (le menu du clic droit).
 - Pas de symétrie en miroir : le jeu ne sait pas retourner une machine, ses connecteurs seraient du mauvais côté.
 - Liaison : le passage de sol (`Item.io`) devient un `lift` ou un `riser` de même identifiant ; `unlink` fait l'inverse. La ligne passe au-dessus des machines. `turnIn` et `turnOut` orientent chaque bout de l'ascenseur. Tous les virages sont enregistrés dans `pts`, pour que le tracé ne dépende plus du voisinage.
 - `relink` fait jusqu'à 6 essais, en posant d'abord les liaisons qui ont échoué ; le nombre de recherches est borné (`EFFORT`), pas la durée. En dernier recours, il relie une partie des clients. Une liaison impossible est signalée à l'utilisateur.
@@ -74,6 +78,15 @@ Tout sauf `view.ts`, `assets.ts` et `main.ts` est sans rendu ni DOM, donc testab
 - `Item.over` : connecteur de trop-plein d'un `splitter-smart`, servi en dernier (`flow.ts`). Ordre de service : client servi seul, client partagé entre plusieurs départs, stock.
 - Pompes (`pumps.ts`) : `placePumps`, appelé en dernier par `rebuild`, fixe une pompe sur les colonnes montantes (`Item.pump`, sur un `riser` seulement). Une machine pousse à 10 m, une pompe Mk.1 à 20 m, une Mk.2 à 50 m au-dessus d'elle-même, sans cumul (données du jeu). La hauteur visée va jusqu'aux machines de la ligne cliente. `dryPipes` donne les tuyaux sans pression suffisante.
 - `placePumps` ne traite que les liaisons. À l'intérieur d'une ligne, quelques tuyaux passent à 12,75 m, soit 1 m de trop sans pompe : vu sur PlutoniumPellet, NonFissibleUranium, PlutoniumCell et PlutoniumFuelRod. Ni corrigé, ni signalé.
+
+### Usine standard (`standard.ts`, fenêtre `#std`)
+
+- Un produit, une origine (matières premières, lingots, ingrédients), une taille : le reste est fixé. Recettes par défaut, passages muraux, terrain multiple de 4 fondations (`MODULE`). Le résultat s'ouvre comme une nouvelle usine ; l'usine ouverte n'est pas touchée.
+- `sizesOf` : jusqu'à trois tailles, celles où les machines tournent au plus près de 100 %, chaque ressource tenant si possible sur une seule ligne.
+- Terrain : le plus grand d'abord (refus immédiat), puis dichotomie sur la surface et contrôle des 4 terrains juste en dessous. Suppose qu'un terrain plus grand convient toujours : observé, pas démontré.
+- Étages identiques : copies exactes du premier (`stack`), sans nouvelle recherche.
+- Environ 9 % des couples produit et origine sont refusés, surtout les pièces de fin de partie tout fabriquées sur place.
+- Tests : `standard.test.ts`, échantillon ; `STANDARD=1` à `8` pour tous les produits (une minute environ si lancés ensemble).
 
 ### Stocks du rez-de-chaussée (`stocks.ts`)
 

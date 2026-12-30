@@ -5,11 +5,12 @@ import { analyseFlow, fittingLine } from './flow.ts';
 import { areaOf, footprint } from './compact.ts';
 import { defaultChoice, EXTERNAL, generate, makersOf, planChain, tally, targets, type Options } from './generate.ts';
 import { outline, recipeFor } from './factory.ts';
-import { areaOfLine, describe, floorName, isError, madeBy as madeByLine, newFactory, newLine, reply, suppliersOf, turnFactory, type Change, type Outcome, type Reply } from './workshop.ts';
+import { answerJob, isIngot, sizesOf, type Job, type Origin, type Size, type Standard } from './standard.ts';
+import { areaOfLine, describe, floorName, handmade, isError, madeBy as madeByLine, newFactory, newLine, suppliersOf, turnFactory, type Change, type Outcome, type Reply } from './workshop.ts';
 import { collected, demandOn, floorY, isLift, ownerOf, stockName, type Owner } from './links.ts';
 import { attach, loadsOf, newStock, SIDE_NAMES, supplyOf, useOf } from './stocks.ts';
 import FactoryWorker from './factory.worker.ts?worker&inline';
-import { canSupply, goodName, GOODS, hasPurity, MAX_CLOCK, powerOf, PUMPS, PURITIES, shardsFor, recipeOf, recipesFor, recipeTitle, STATIONS, suppliesFluid, type Recipe } from './recipes.ts';
+import { canSupply, goodName, GOODS, hasPurity, MAX_CLOCK, powerOf, PUMPS, PURITIES, shardsFor, recipeOf, RECIPES, recipesFor, recipeTitle, STATIONS, suppliesFluid, type Recipe } from './recipes.ts';
 import { BUILDINGS, CATEGORIES, FOUNDATION, insetOf, LINES, PIPE_Y, PORT_Y } from './catalog.ts';
 import * as M from './model.ts';
 import type { Clip, End, Factory, Item, Line, Plan, Production, V3 } from './model.ts';
@@ -307,12 +308,15 @@ function hint() {
         : LINES.get(tool.t)!.kind === 'power' ? 'Cliquez sur un poteau ou un bâtiment' : 'Cliquez sur un connecteur ou sur la grille pour commencer'
     : tool.k === 'frame'
       ? `Blueprint ${DESIGNERS[tool.mk].name} · Clic : choisir cette zone · Rouge : dépasse, non pris · Échap : annuler`
-      : `Clic ou glisser : sélectionner, déplacer · Clic droit : ${mode === 2 ? 'déplacer la vue' : 'tourner la vue'} · Molette : zoom · R : pivoter · Suppr : supprimer`;
+      : `Clic ou glisser : sélectionner, déplacer · Clic droit : actions, ou glisser pour ${mode === 2 ? 'déplacer' : 'tourner'} la vue · Molette : zoom · R : pivoter · Suppr : supprimer`;
 }
 function chooseType(id: string, like?: Item) {
   if (LINES.has(id)) setTool({ k: 'line', t: id, a: null, pts: [] });
   else setTool({ k: 'place', single: true, r: tool.k === 'place' && tool.single ? tool.r : 0, clip: { items: [{ ...like, id: 'g', t: id, x: 0, y: 0, z: 0, r: 0 }], lines: [] } });
 }
+
+/** Poser d'autres éléments identiques à celui-ci. */
+function chooseLike(id: string) { const o = plan.items[id] ?? plan.lines[id]; if (o) chooseType(o.t, structuredClone(plan.items[id])); }
 
 const snapTo = (v: number, s: number, o = 0) => Math.round((v - o) / s) * s + o;
 const cell = (v: number) => Math.floor(v / FOUNDATION) * FOUNDATION + FOUNDATION / 2;
@@ -439,6 +443,11 @@ type Drag =
 let drag: Drag | null = null;
 let rightDown: { x: number; y: number } | null = null;
 
+/** Élément sous le curseur ; un poteau proche passe avant le sol. */
+function pointed(): string | null {
+  const hit = pick();
+  return !hit || (plan.items[hit] && M.isSlab(plan.items[hit])) ? nearPole(9) ?? hit : hit;
+}
 const track = (e: PointerEvent) => {
   const r = canvas.getBoundingClientRect();
   mouse.x = e.clientX - r.left; mouse.y = e.clientY - r.top;
@@ -468,8 +477,7 @@ canvas.addEventListener('pointerdown', (e) => {
   }
   if (tool.k === 'frame') { preview(); return void openBlueprint(tool.mk); }
 
-  const add = e.shiftKey || e.ctrlKey, hit = pick();
-  const id = !hit || (plan.items[hit] && M.isSlab(plan.items[hit])) ? nearPole(9) ?? hit : hit;
+  const add = e.shiftKey || e.ctrlKey, id = pointed();
   const slab = id && plan.items[id] && M.isSlab(plan.items[id]);
   // Glisser depuis une fondation non sélectionnée trace un cadre de sélection.
   if (!id || add || (slab && !selection.has(id))) { drag = { k: 'box', x: mouse.x, y: mouse.y, add, clickId: id, moved: false }; return; }
@@ -531,7 +539,10 @@ function endDrag() {
 canvas.addEventListener('pointerup', (e) => {
   track(e);
   if (e.button === 0) endDrag();
-  if (e.button === 2 && rightDown && Math.hypot(e.clientX - rightDown.x, e.clientY - rightDown.y) < 4) escape();
+  if (e.button === 2 && rightDown && Math.hypot(e.clientX - rightDown.x, e.clientY - rightDown.y) < 4) {
+    // Un outil ou un geste en cours : le clic droit l'annule. Le délai évite que ce même clic referme le menu.
+    if (tool.k !== 'select' || drag || paint) escape(); else setTimeout(openContext, 0, e.clientX, e.clientY);
+  }
 });
 canvas.addEventListener('pointercancel', () => {
   if (drag?.k === 'move') { plan = JSON.parse(saved); refresh(); }
@@ -572,6 +583,9 @@ function nudge(dx: number, dy: number, dz: number) {
   M.insert(plan, M.transform({ items, lines: M.carriedLines(plan, selection) }, 0, 0, 0, dx * s, dy, dz * s));
   commit();
 }
+const copy = () => { clipboard = copySelection(); toast('Sélection copiée'); };
+const cut = () => { clipboard = copySelection(); removeSelection(); };
+function selectAll() { for (const id of [...Object.keys(plan.items), ...Object.keys(plan.lines)]) if (shown(id)) selection.add(id); refresh(); }
 function removeSelection() { M.remove(plan, selection); selection.clear(); commit(); }
 function repeat(n: number, axis: string, gap: number) {
   const clip = M.extract(plan, selection);
@@ -595,11 +609,11 @@ addEventListener('keydown', (e) => {
     if (drag || paint) return;
     if (k === 'z' && !e.shiftKey) run(() => travel(undoStack, redoStack));
     else if (k === 'y' || k === 'z') run(() => travel(redoStack, undoStack));
-    else if (k === 'c' && selection.size) run(() => { clipboard = copySelection(); toast('Sélection copiée'); });
-    else if (k === 'x' && selection.size) run(() => { clipboard = copySelection(); removeSelection(); });
+    else if (k === 'c' && selection.size) run(copy);
+    else if (k === 'x' && selection.size) run(cut);
     else if (k === 'v') run(() => paste(clipboard));
     else if (k === 'd') run(() => paste(copySelection()));
-    else if (k === 'a') run(() => { for (const id of [...Object.keys(plan.items), ...Object.keys(plan.lines)]) if (shown(id)) selection.add(id); refresh(); });
+    else if (k === 'a') run(selectAll);
     return;
   }
   if (e.key === 'Escape') return run(escape);
@@ -612,9 +626,98 @@ addEventListener('keydown', (e) => {
   else if (k === 'f') run(() => fit(selection));
   else if (e.code === 'Digit1' || e.code === 'Numpad1') run(() => { setMode(2); hint(); });
   else if (e.code === 'Digit2' || e.code === 'Numpad2') run(() => { setMode(3); hint(); });
-  else if (k === 'q') run(() => { const id = pick(), o = id && (plan.items[id] ?? plan.lines[id]); if (o) chooseType(o.t, id ? structuredClone(plan.items[id]) : undefined); });
+  else if (k === 'q') run(() => { const id = pick(); if (id) chooseLike(id); });
   else if (selection.size && e.key.startsWith('Arrow')) run(() => nudge(e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0, 0, e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0));
 });
+
+/* ================= Menu contextuel ================= */
+
+const context = $('context');
+type Entry = { text: string; key?: string; title?: string; run: () => void; off?: boolean; danger?: boolean };
+let entries: Entry[] = [];
+/** Actions sur la sélection, par groupes. */
+function selectionEntries(): Entry[][] {
+  const ids = [...selection], items = ids.map((i) => plan.items[i]).filter(Boolean), lines = ids.map((i) => plan.lines[i]).filter(Boolean);
+  const all = [...items, ...lines], one = all.length === 1 ? all[0] : null, same = all.every((o) => o.t === all[0].t);
+  const tight = lines.filter((l) => flow.saturated.has(l.id)).map((l) => l.id);
+  const owners = new Set(ids.map(lineOfItem)), owner = owners.size === 1 ? [...owners][0] : undefined;
+  const pile = plan.factory?.stocks.some((s) => ids.every((id) => s.ids.includes(id)));
+  return [
+    [
+      ...(items.length ? [{ text: 'Pivoter', key: 'R', run: rotateSelection }] : []),
+      { text: 'Dupliquer', key: 'Ctrl+D', run: () => paste(copySelection()) },
+      { text: 'Copier', key: 'Ctrl+C', run: copy },
+      { text: 'Couper', key: 'Ctrl+X', run: cut },
+    ],
+    [
+      ...(one ? [{ text: 'Poser le même', key: 'Q', run: () => chooseLike(one.id) }] : []),
+      ...(same ? [{ text: 'Sélectionner tous les identiques', run: () => { for (const o of [...Object.values(plan.items), ...Object.values(plan.lines)]) if (o.t === all[0].t && shown(o.id)) selection.add(o.id); refresh(); } }] : []),
+      ...(tight.length ? [{ text: 'Adapter au débit', run: () => adaptLines(tight) }] : []),
+      { text: 'Recentrer dessus', key: 'F', run: () => fit(selection) },
+    ],
+    owner ? [
+      { text: 'Modifier la ligne de production', run: () => openLine(owner) },
+      { text: 'Sélectionner toute la ligne', run: () => selectLine(owner) },
+    ] : pile ? [{ text: 'Modifier les stocks', run: openStocks }] : [],
+    [{ text: 'Supprimer', key: 'Suppr', danger: true, run: removeSelection }],
+  ];
+}
+/** Actions dans le vide ou sur le sol, au point `at` du niveau de pose. */
+function groundEntries(at: THREE.Vector3 | null, slab: string | null): Entry[][] {
+  return [
+    [
+      { text: 'Coller ici', key: 'Ctrl+V', off: !clipboard || !at, run: () => {
+        const c = M.withNewIds(placed({ k: 'place', clip: structuredClone(clipboard!), r: 0, single: false }, at!));
+        M.insert(plan, c); for (const o of [...c.items, ...c.lines]) selection.add(o.id);
+        commit();
+      } },
+      { text: 'Ajouter une ligne de production', run: () => openLine() },
+    ],
+    [
+      ...(slab ? [{ text: 'Sélectionner cette fondation', run: () => { selection.add(slab); refresh(); } }] : []),
+      { text: 'Tout sélectionner', key: 'Ctrl+A', off: !objects.size, run: selectAll },
+    ],
+    [
+      { text: "Recentrer sur toute l'usine", key: 'F', run: () => fit() },
+      mode === 2 ? { text: 'Passer en 3D', key: '2', run: () => { setMode(3); hint(); } } : { text: 'Passer en 2D', key: '1', run: () => { setMode(2); hint(); } },
+    ],
+  ];
+}
+/** Clic droit : agit sur l'élément visé, ou sur toute la sélection s'il en fait partie. */
+function openContext(x: number, y: number) {
+  if (document.querySelector('dialog[open]')) return;
+  const id = pointed(), slab = id && plan.items[id] && M.isSlab(plan.items[id]) ? id : null;
+  const on = !!id && (selection.has(id) || !slab);
+  if (!id || !selection.has(id)) { selection.clear(); if (on) selection.add(id!); refresh(); }
+  const groups = on ? selectionEntries() : groundEntries(ground(level), slab);
+  const first = plan.items[id ?? ''] ? M.defOf(plan.items[id!]).name : LINES.get(plan.lines[id ?? '']?.t)?.name;
+  showMenu(on ? selection.size > 1 ? `${selection.size} éléments sélectionnés` : first ?? '' : '', groups, x, y);
+}
+/** Affiche des actions à un endroit de la fenêtre. */
+function showMenu(title: string, all: Entry[][], x: number, y: number) {
+  const groups = all.filter((g) => g.length);
+  entries = groups.flat();
+  let n = 0;
+  context.innerHTML = (title ? `<h3>${esc(title)}</h3>` : '')
+    + groups.map((g) => g.map((a) => `<button role="menuitem" data-n="${n++}"${a.title ? ` title="${esc(a.title)}"` : ''}${a.off ? ' disabled' : ''}${a.danger ? ' class="danger"' : ''}>${esc(a.text)}${a.key ? `<kbd>${a.key}</kbd>` : ''}</button>`).join('')).join('<hr>');
+  if (!context.matches(':popover-open')) context.showPopover();
+  context.style.left = `${Math.max(8, Math.min(x, innerWidth - context.offsetWidth - 8))}px`;
+  context.style.top = `${Math.max(8, Math.min(y, innerHeight - context.offsetHeight - 8))}px`;
+  context.focus();
+}
+const closeContext = () => { if (context.matches(':popover-open')) context.hidePopover(); };
+context.addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest('button');
+  if (b) { closeContext(); entries[Number(b.dataset.n)].run(); }
+});
+context.addEventListener('contextmenu', (e) => e.preventDefault());
+context.addEventListener('keydown', (e) => {
+  const list = [...context.querySelectorAll<HTMLElement>('button:enabled')], i = list.indexOf(document.activeElement as HTMLElement);
+  const to = e.key === 'ArrowDown' ? i + 1 : e.key === 'ArrowUp' ? (i < 0 ? -1 : i - 1) : e.key === 'Home' ? 0 : e.key === 'End' ? -1 : null;
+  if (to !== null) { e.preventDefault(); list.at(to % list.length)?.focus(); }
+});
+canvas.addEventListener('wheel', closeContext, { passive: true });
+addEventListener('resize', closeContext);
 
 /* ================= Panneaux ================= */
 
@@ -644,7 +747,39 @@ const rows = (r: [string, string][]) => `<div class="rows">${r.map(([a, b]) => `
 const size = (b: M.Box) => `${nf(b.x1 - b.x0)} × ${nf(b.z1 - b.z0)} × ${nf(b.y1 - b.y0)} m`;
 const lineLength = (l: Line) => M.pathLength(M.smooth(analysis.paths[l.id], RADIUS[LINES.get(l.t)!.kind]));
 
+/* Onglets du panneau de droite. Une sélection faite dans la vue ouvre le sien ; sans sélection, retour au précédent. */
+type Pane = 'sel' | 'plant' | 'stats' | 'checks';
+let pane: Pane = 'plant', back: Pane = 'plant', lastSelection = '';
+/** Sélection faite depuis le panneau : garder l'onglet ouvert. */
+let stay = false;
+function showPane(p: Pane) {
+  if (p !== 'sel') back = p;
+  if (p !== pane) $('panes').scrollTop = 0;
+  pane = p;
+  for (const b of document.querySelectorAll<HTMLElement>('#tabs button')) b.setAttribute('aria-pressed', String(b.dataset.pane === p));
+  for (const d of document.querySelectorAll<HTMLElement>('#panes > div')) d.hidden = d.dataset.pane !== p;
+}
+function followSelection() {
+  const now = [...selection].sort().join();
+  if (now !== lastSelection) {
+    if (!selection.size) { if (pane === 'sel') showPane(back); } else if (!stay) showPane('sel');
+    lastSelection = now;
+  }
+  stay = false;
+}
+$('tabs').addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest('button'); if (b) { b.blur(); showPane(b.dataset.pane as Pane); } });
+showPane(pane);
+
+/** Parties repliables : restent ouvertes ou fermées quand le panneau est redessiné. */
+const unfolded = new Set<string>();
+const fold = (k: string, title: string, body: string) => `<details class="fold" data-fold="${k}"${unfolded.has(k) ? ' open' : ''}><summary>${title}</summary>${body}</details>`;
+$('panes').addEventListener('toggle', (e) => {
+  const d = e.target as HTMLDetailsElement;
+  if (d.isConnected && d.dataset.fold) unfolded[d.open ? 'add' : 'delete'](d.dataset.fold);
+}, true);
+
 function panels() {
+  followSelection();
   $<HTMLButtonElement>('undo').disabled = !undoStack.length; $<HTMLButtonElement>('redo').disabled = !redoStack.length;
   $<HTMLInputElement>('name').value = plan.name;
   index[projectId] = plan.name;
@@ -653,36 +788,30 @@ function panels() {
   $('empty').hidden = items.length + lines.length > 0 || !!plan.factory;
   inspector(); factoryPanel();
 
+  const pr = allProblems(), badge = $('checks-n');
+  badge.hidden = !pr.length; badge.textContent = String(pr.length); badge.className = pr.some((p) => p.level === 'error') ? 'error' : 'warn';
+  $('problems').innerHTML = `${flow.saturated.size ? '<button id="adapt" title="Remplace chaque ligne saturée par le plus petit modèle qui suffit">Adapter les lignes saturées</button>' : ''}${pr.length ? pr.slice(0, 60).map((p, i) => `<button class="problem ${p.level}" data-i="${i}">${esc(p.text)}</button>`).join('') + (pr.length > 60 ? `<p class="note">et ${pr.length - 60} autres</p>` : '') : '<p class="note">Aucun problème détecté.</p>'}`;
+  if (flow.saturated.size) $('adapt').onclick = () => adaptLines();
+
   const all = M.union(boxesOf());
-  if (!all) { for (const id of ['summary', 'problems', 'balance']) $(id).innerHTML = ''; return; }
-  const built = items.filter((i) => !M.isSlab(i)), slabs = items.filter(M.isSlab);
+  if (!all) { $('summary').innerHTML = '<p class="note">Rien n\'est encore posé.</p>'; $('balance').innerHTML = $('parts').innerHTML = ''; return; }
+  const built = items.filter((i) => !M.isSlab(i));
   const fw = Math.ceil((all.x1 - all.x0 - 0.01) / 8), fl = Math.ceil((all.z1 - all.z0 - 0.01) / 8);
   let use = 0, gen = 0;
   const shards = items.reduce((n, i) => n + shardsFor(i.clock), 0);
   const count = new Map<string, number>(), len = new Map<string, number>();
   for (const i of items) { const p = powerOf(i); if (p > 0) use += p; else gen -= p; for (const t of i.pump ? [i.t, i.pump.t] : [i.t]) { const n = BUILDINGS.get(t)!.name; count.set(n, (count.get(n) ?? 0) + 1); } }
   for (const l of lines) { const n = LINES.get(l.t)!.name; len.set(n, (len.get(n) ?? 0) + lineLength(l)); }
-  $('summary').innerHTML = `<h3>Encombrement</h3><div class="big">${size(all)}</div>
-    <p class="note">Largeur × longueur × hauteur, soit ${fw} × ${fl} fondations.</p>
-    ${rows([['Surface au sol', `${nf((all.x1 - all.x0) * (all.z1 - all.z0), 0)} m²`], ['Fondations posées', String(slabs.length)], ['Éléments posés', String(built.length)],
-      ['Consommation', `${nf(use)} MW`], ...(shards ? [['Éclats de charge', String(shards)] as [string, string]] : []), ...(gen ? [['Production', `${nf(gen)} MW`] as [string, string]] : [])])}
-    <div class="acts"><button id="autofloor" title="Ajoute les fondations manquantes sous tout ce qui est posé au niveau courant">Poser le sol au niveau ${nf(level)} m</button></div>
-    <h4>Liste des éléments</h4>${rows([...[...count].sort((a, b) => b[1] - a[1]).map(([n, c]): [string, string] => [esc(n), String(c)]), ...[...len].map(([n, m]): [string, string] => [n, `${nf(m, 0)} m`])])}`;
-  $('autofloor').onclick = () => {
-    const add = M.missingFoundations(plan, analysis, level, 'foundation1');
-    for (const f of add) plan.items[f.id] = f;
-    commit(); toast(add.length ? `${add.length} fondation(s) ajoutée(s)` : `Rien à couvrir au niveau ${nf(level)} m`);
-  };
+  $('summary').innerHTML = `${rows([['Consommation', `${nf(use)} MW`], ...(gen ? [['Production', `${nf(gen)} MW`] as [string, string]] : []), ...(shards ? [['Éclats de charge', String(shards)] as [string, string]] : []),
+    ['Encombrement', size(all)], ['En fondations', `${fw} × ${fl}`]])}`;
+  $('parts').innerHTML = fold('parts', `Éléments posés (${built.length})`, rows([...[...count].sort((a, b) => b[1] - a[1]).map(([n, c]): [string, string] => [esc(n), String(c)]), ...[...len].map(([n, m]): [string, string] => [n, `${nf(m, 0)} m`])]));
   balancePanel();
-  const pr = allProblems();
-  $('problems').innerHTML = `<h3>Contrôles</h3>${pr.length ? pr.slice(0, 60).map((p, i) => `<button class="problem ${p.level}" data-i="${i}">${esc(p.text)}</button>`).join('') + (pr.length > 60 ? `<p class="note">et ${pr.length - 60} autres</p>` : '') : '<p class="note">Aucun problème détecté.</p>'}${flow.saturated.size ? '<div class="acts"><button id="adapt" title="Remplace chaque ligne saturée par le plus petit modèle qui suffit">Adapter les lignes saturées</button></div>' : ''}`;
-  if (flow.saturated.size) $('adapt').onclick = adaptLines;
 }
 const allProblems = () => [...analysis.problems, ...flow.problems];
 
-function adaptLines() {
+function adaptLines(ids: Iterable<string> = flow.saturated) {
   let done = 0, over = 0;
-  for (const id of flow.saturated) {
+  for (const id of ids) {
     const l = plan.lines[id], f = flow.lines[id], t = fittingLine(LINES.get(l.t)!.kind as 'belt' | 'pipe', f.ideal);
     if (t !== l.t) { l.t = t; done++; }
     if (LINES.get(t)!.rate! < f.ideal - 0.01) over++;
@@ -702,7 +831,7 @@ $('problems').addEventListener('click', (e) => {
   const b = (e.target as HTMLElement).closest<HTMLElement>('[data-i]');
   if (!b) return;
   selection.clear(); for (const id of allProblems()[Number(b.dataset.i)].ids) selection.add(id);
-  setTool({ k: 'select' }); refresh(); fit(selection);
+  setTool({ k: 'select' }); stay = true; refresh(); fit(selection);
 });
 
 /** Position des connecteurs, pour s'aligner dans le jeu. */
@@ -710,10 +839,10 @@ function connectors(it: Item): string {
   const d = M.defOf(it), { w, l } = M.dims(it);
   if (!d.ports.length) return '';
   const side = (v: number) => (Math.abs(v) < 0.01 ? 'au centre' : `${nf(Math.abs(v), 2)} m à ${v < 0 ? 'gauche' : 'droite'}`);
-  return `<details class="ports"><summary>Connecteurs (${d.measured ? 'relevés dans le jeu' : 'position approximative'})</summary>${rows(d.ports.map((p): [string, string] => [
+  return fold('ports', `Connecteurs${d.measured ? '' : ' (position approximative)'}`, `${rows(d.ports.map((p): [string, string] => [
     `${{ in: 'Entrée', out: 'Sortie', io: 'Raccord' }[p.f]} ${p.m === 'pipe' ? 'tuyau' : 'convoyeur'}`,
     // Vu depuis l'extérieur, face au connecteur.
-    `${side(p.dz ? -p.x * -p.dz : -p.z * p.dx)}, ${nf(insetOf(p, w, l), 2)} m du bord, haut. ${nf(p.y, 2)} m`]))}<p class="note">Gauche et droite : vus de l'extérieur, face au connecteur.</p></details>`;
+    `${side(p.dz ? -p.x * -p.dz : -p.z * p.dx)}, ${nf(insetOf(p, w, l), 2)} m du bord, haut. ${nf(p.y, 2)} m`]))}<p class="note">Gauche et droite : vus de l'extérieur, face au connecteur.</p>`);
 }
 const amounts = (l: [string, number][], k = 1) => l.map(([g, q]) => `${nf(q * k)} ${goodName(g)}`).join(' + ');
 const option = (v: string, text: string, on: boolean) => `<option value="${esc(v)}" ${on ? 'selected' : ''}>${esc(text)}</option>`;
@@ -744,7 +873,7 @@ function production(items: Item[]): string {
 function inspector() {
   const el = $('inspector');
   const items = [...selection].map((i) => plan.items[i]).filter(Boolean), lines = [...selection].map((i) => plan.lines[i]).filter(Boolean);
-  if (!items.length && !lines.length) { el.innerHTML = ''; return; }
+  if (!items.length && !lines.length) { el.innerHTML = '<p class="note">Cliquez sur un élément dans la vue pour voir ses réglages.</p>'; return; }
   const num = (f: string, label: string, v: number, step = 1, min = '') => `<label>${label}<input type="number" data-f="${f}" value="${v}" step="${step}" ${min && `min="${min}"`}></label>`;
   let html = '';
   if (items.length === 1 && !lines.length) {
@@ -752,7 +881,6 @@ function inspector() {
     html = `<h3>${esc(d.name)}</h3>${rows([['Dimensions (l × L × h)', `${nf(s.w)} × ${nf(s.l)} × ${nf(s.h, 2)} m`], ...(d.power || it.pump ? [[powerOf(it) > 0 ? 'Consommation' : 'Production', `${nf(Math.abs(powerOf(it)))} MW`] as [string, string]] : [])])}
       ${d.note ? `<p class="note">${esc(d.note)}</p>` : ''}
       <div class="form"><label class="full">Étiquette<input data-f="label" value="${esc(it.label ?? '')}" placeholder="ex. Plaques de fer" maxlength="40"></label>
-      ${num('x', 'X (m)', it.x, 0.5)}${num('z', 'Z (m)', it.z, 0.5)}${num('y', 'Niveau (m)', it.y)}
       ${(d.editable ?? []).map((f) => num(f, { w: 'Largeur', l: 'Longueur', h: 'Hauteur' }[f], s[f], 1, '1')).join('')}
       ${isLift(it) ? `<label class="full">Sens<select data-f="down"><option value="">Montant</option><option value="1" ${it.down ? 'selected' : ''}>Descendant</option></select></label>` : ''}${it.t === 'splitter-smart' ? `<label class="full">Trop-plein (ne reçoit que ce que les autres sorties refusent)<select data-f="over">${option('', 'Aucun', !it.over)}${[[1, 'Devant'], [2, 'À gauche'], [3, 'À droite']].map(([k, t]) => option(String(k), String(t), it.over === k)).join('')}</select></label>` : ''}${it.t === 'riser' && !it.down ? `<label class="full">Pompe<select data-f="pump">${option('', 'Aucune', !it.pump)}${[...PUMPS].map(([t, p]) => option(t, `Mk.${t.slice(-1)} (${p.lift} m, ${nf(BUILDINGS.get(t)!.power)} MW)`, it.pump?.t === t)).join('')}</select></label>` : ''}</div>`;
   } else if (items.length) {
@@ -765,14 +893,17 @@ function inspector() {
     if (same && (kind === 'belt' || kind === 'pipe')) html += `<div class="form"><label class="full">Type<select data-f="linetype">${lines.some((l) => l.t !== lines[0].t) ? '<option value="">Types mélangés</option>' : ''}${[...LINES.values()].filter((d) => d.kind === kind).map((d) => `<option value="${d.id}" ${lines.every((l) => l.t === d.id) ? 'selected' : ''}>${d.name}, ${d.rate}/min</option>`).join('')}</select></label></div>`;
   }
   if (items.length && !lines.length && items.every((i) => i.t === items[0].t)) html += production(items);
-  if (items.length === 1 && !lines.length) html += connectors(items[0]);
-  if (lines.length === 1 && flow.lines[lines[0].id]) {
+    if (lines.length === 1 && flow.lines[lines[0].id]) {
     const f = flow.lines[lines[0].id];
     html += `<h4>Débit : ${nf(f.total)} / ${nf(f.cap)} par min</h4>${f.goods.size ? rows([...f.goods].map(([g, q]): [string, string] => [esc(goodName(g)), `${nf(q)}/min`])) : '<p class="note">Rien ne circule.</p>'}`;
   }
   html += ownerBlock();
-  html += `<div class="acts">${items.length ? '<button data-a="rotate">Pivoter</button>' : ''}<button data-a="dup">Dupliquer</button><button data-a="del">Supprimer</button></div>`;
-  if (items.length) html += `<h4>Répéter la sélection</h4><div class="form"><label>Copies<input id="rep-n" type="number" min="1" max="100" value="3"></label><label>Direction<select id="rep-a"><option value="x">X →</option><option value="z">Z ↓</option><option value="y">Haut</option></select></label><label>Écart (m)<input id="rep-g" type="number" value="0"></label></div><button data-a="repeat">Répéter</button>`;
+  html += `<div class="acts">${items.length ? '<button data-a="rotate">Pivoter</button>' : ''}<button data-a="dup">Dupliquer</button><button data-a="del" class="danger">Supprimer</button></div>`;
+  if (items.length === 1 && !lines.length) {
+    const it = items[0];
+    html += fold('place', 'Position', `<div class="form">${num('x', 'X (m)', it.x, 0.5)}${num('z', 'Z (m)', it.z, 0.5)}${num('y', 'Niveau (m)', it.y)}</div>`) + connectors(it);
+  }
+  if (items.length) html += fold('repeat', 'Répéter la sélection', '<div class="form"><label>Copies<input id="rep-n" type="number" min="1" max="100" value="3"></label><label>Direction<select id="rep-a"><option value="x">X →</option><option value="z">Z ↓</option><option value="y">Haut</option></select></label><label>Écart (m)<input id="rep-g" type="number" value="0"></label></div><button data-a="repeat">Répéter</button>');
   el.innerHTML = html;
 }
 $('inspector').addEventListener('change', (e) => {
@@ -818,7 +949,7 @@ $('inspector').addEventListener('click', (e) => {
 
 const on = (id: string, f: () => void) => $(id).addEventListener('click', () => { $(id).blur(); f(); });
 /* Menus : placés sous leur bouton, fermés dès qu'une action est choisie. Les cases à cocher les laissent ouverts. */
-for (const menu of document.querySelectorAll<HTMLElement>('.menu')) {
+for (const menu of document.querySelectorAll<HTMLElement>('header .menu')) {
   const opener = document.querySelector<HTMLElement>(`[popovertarget="${menu.id}"]`)!;
   const place = () => {
     const r = opener.getBoundingClientRect();
@@ -829,6 +960,11 @@ for (const menu of document.querySelectorAll<HTMLElement>('.menu')) {
   addEventListener('resize', () => { if (menu.matches(':popover-open')) place(); });
   menu.addEventListener('click', (e) => { if ((e.target as HTMLElement).closest('button, a')) { menu.hidePopover(); opener.blur(); } });
 }
+on('autofloor', () => {
+  const add = M.missingFoundations(plan, analysis, level, 'foundation1');
+  for (const f of add) plan.items[f.id] = f;
+  commit(); toast(add.length ? `${add.length} fondation(s) ajoutée(s)` : `Rien à couvrir au niveau ${nf(level)} m`);
+});
 on('undo', () => travel(undoStack, redoStack)); on('redo', () => travel(redoStack, undoStack));
 on('v2', () => { setMode(2); hint(); }); on('v3', () => { setMode(3); hint(); });
 on('fit', () => fit(selection));
@@ -915,7 +1051,6 @@ function openGenerator() {
   $<HTMLSelectElement>('gen-boost').value = String(gen.boost);
   genPreview(); dialog.showModal();
 }
-const isIngot = (g: string) => goodName(g).startsWith('Lingot');
 /** Remplace la fabrication d'un objet par une simple entrée, ou la rétablit. */
 function setImported(good: string, on: boolean, choices = gen.choices, memory = madeBy) {
   if (on) {
@@ -1024,9 +1159,10 @@ dialog.querySelector('form')!.addEventListener('submit', (e) => {
 
 let worker: Worker | null = null;
 /** Refait l'usine en tâche de fond ; une nouvelle demande annule la précédente. */
-function work(change: Change, done: (r: Reply) => void) {
+const work = (change: Change, done: (r: Reply) => void) => compute({ plan, change }, done);
+function compute(job: Job, done: (r: Reply) => void) {
   stopWork();
-  const ask = structuredClone({ plan, change }), local = () => { worker = null; done(reply(ask.plan, ask.change)); };
+  const ask = structuredClone(job), local = () => { worker = null; done(answerJob(ask)); };
   try {
     const w = worker = new FactoryWorker();
     w.onmessage = (e: MessageEvent<Reply>) => { if (worker === w) { w.terminate(); worker = null; done(e.data); } };
@@ -1043,6 +1179,75 @@ function adopt(o: Outcome, text: string) {
   toast([text, ...o.notes].join(' '));
 }
 const lineOptions = (kind: 'belt' | 'pipe', cur: string) => [...LINES.values()].filter((d) => d.kind === kind).map((d) => option(d.id, `Mk.${d.id.slice(-1)} (${d.rate}/min)`, d.id === cur)).join('');
+
+/* ----- Usine standard ----- */
+
+const stdDialog = $<HTMLDialogElement>('std');
+const std: Standard = { good: 'IronPlateReinforced', origin: 'raw', n: 1, copies: 1, belt: 'belt3', pipe: 'pipe1' };
+let stdSizes: Size[] = [], stdMade: Outcome | null = null, stdTimer = 0;
+function openStandard() {
+  setTool({ k: 'select' });
+  $('std-good').innerHTML = targets().map((g) => option(g.id, g.fr, g.id === std.good)).join('');
+  $('std-belt').innerHTML = lineOptions('belt', std.belt); $('std-pipe').innerHTML = lineOptions('pipe', std.pipe);
+  $<HTMLSelectElement>('std-origin').value = std.origin; field('std-copies').value = String(std.copies);
+  // Même taille qu'à la dernière ouverture ; la première fois, la petite.
+  stdRefresh(stdSizes.findIndex((s) => s.n === std.n)); stdDialog.showModal();
+}
+/** Propose les tailles du produit, en gardant le rang choisi quand il existe. */
+function stdRefresh(at = stdSizes.findIndex((s) => s.n === std.n)) {
+  try { stdSizes = sizesOf(std); } catch (e) { stdSizes = []; $('std-sizes').innerHTML = ''; return stdFail((e as Error).message); }
+  const i = Math.max(0, Math.min(at, stdSizes.length - 1));
+  std.n = stdSizes[i].n;
+  $('std-sizes').innerHTML = stdSizes.map((s, k) => `<label><input type="radio" name="std-size" value="${s.n}"${k === i ? ' checked' : ''}><span>${stdSizes.length > 1 ? ['Petite', 'Moyenne', 'Grande'][k] : 'Taille unique'}</span><b>${nf(s.rate, 2)}/min</b><span>${s.machines} machine${s.machines > 1 ? 's' : ''}, utilisées à ${nf(Math.floor(s.fill * 100), 0)} %</span></label>`).join('');
+  stdSearch();
+}
+function stdFail(text: string) {
+  clearTimeout(stdTimer); stopWork(); stdMade = null;
+  $<HTMLButtonElement>('std-go').disabled = true;
+  $('std-result').innerHTML = `<p class="warn">${esc(text)}</p>${std.origin === 'parts' ? '' : '<button type="button" id="std-parts">Faire venir les ingrédients</button>'}`;
+}
+function stdSearch() {
+  clearTimeout(stdTimer); stopWork(); stdMade = null;
+  $<HTMLButtonElement>('std-go').disabled = true;
+  if (!(std.copies >= 1 && std.copies <= M.MAX_FLOORS)) { $('std-result').innerHTML = `<p class="warn">Choisissez de 1 à ${M.MAX_FLOORS} étages.</p>`; return; }
+  $('std-result').innerHTML = '<p class="note">Recherche du plus petit terrain… Une vingtaine de secondes pour les pièces les plus complexes.</p>';
+  stdTimer = window.setTimeout(() => compute({ standard: std }, stdShow), 250);
+}
+function stdShow(r: Reply) {
+  if (isError(r)) return stdFail(r.error);
+  stdMade = r;
+  const f = r.plan.factory!, p = Object.values(r.placed)[0], n = f.floors, kinds = new Map<string, number>();
+  for (const s of p.steps) { const k = shortName(BUILDINGS.get(RECIPES.get(s.recipe)!.m)!.name); kinds.set(k, (kinds.get(k) ?? 0) + s.machines * n); }
+  const lines = (list: [string, string][]) => `<table><tbody>${list.map(([a, b]) => `<tr><td>${esc(a)}</td><td>${b}</td></tr>`).join('')}</tbody></table>`;
+  $('std-result').innerHTML = `<div class="site-sum"><div><h4>À apporter par minute</h4>${lines(p.sources.map((s) => [goodName(s.good), nf(s.need * n)]))}</div>
+    <div><h4>Usine${n > 1 ? ` (${n} étages)` : ''}</h4>${lines([['Production', `${nf(p.goods[0].rate * n, 2)}/min`], ['Terrain', `${f.w} × ${f.l} fondations`], ...(n > 1 ? [["Hauteur d'un étage", `${nf(f.height)} m`] as [string, string]] : []), ['Électricité', `${nf(p.power * n)} MW`], ...kinds].map(([a, b]) => [a, String(b)]))}</div></div>
+    ${p.by.length ? `<p class="warn">Sous-produits à évacuer, sinon l'usine se bloquera une fois leur stockage plein : ${esc(p.by.map(([g, q]) => `${goodName(g)} ${nf(q * n)}/min`).join(', '))}.</p>` : ''}${r.notes.map((t) => `<p class="warn">${esc(t)}</p>`).join('')}`;
+  $<HTMLButtonElement>('std-go').disabled = false;
+}
+stdDialog.addEventListener('input', (e) => {
+  const f = e.target as HTMLInputElement;
+  if (f.name === 'std-size') { std.n = Number(f.value); return stdSearch(); }
+  if (f.id === 'std-copies') { std.copies = Math.floor(f.valueAsNumber) || 0; return stdSizes.length ? stdSearch() : undefined; }
+  if (f.id === 'std-good') std.good = f.value;
+  else if (f.id === 'std-origin') std.origin = f.value as Origin;
+  else if (f.id === 'std-belt') std.belt = f.value;
+  else if (f.id === 'std-pipe') std.pipe = f.value;
+  else return;
+  stdRefresh();
+});
+$('std-result').addEventListener('click', (e) => { if ((e.target as HTMLElement).id === 'std-parts') { std.origin = 'parts'; $<HTMLSelectElement>('std-origin').value = 'parts'; stdRefresh(); } });
+$('std-cancel').addEventListener('click', () => stdDialog.close());
+stdDialog.addEventListener('close', () => { if (stdDialog.open) return; clearTimeout(stdTimer); stopWork(); });
+stdDialog.querySelector('form')!.addEventListener('submit', (e) => {
+  e.preventDefault();
+  if (!stdMade) return;
+  const made = stdMade, names = new Set(Object.values(index)), name = made.plan.name;
+  for (let i = 2; names.has(made.plan.name); i++) made.plan.name = `${name} (${i})`;
+  stdDialog.close();
+  open(M.uid(), made.plan);
+  toast(['Usine standard créée. « Modifier », à droite, permet de l\'adapter.', ...made.notes].join(' '));
+});
+on('std-open', openStandard); on('std-empty', openStandard);
 
 /* ----- Réglages de l'usine ----- */
 
@@ -1102,26 +1307,71 @@ function showStorey(i: number | null) {
   if (i !== null && plan.factory) setLevel(floorY(plan.factory, i)); else sync();
   factoryPanel(); panels();
 }
+const floorThe = (i: number) => (plan.factory!.floors === 1 ? "l'usine" : i ? `l'étage ${i}` : 'le rez-de-chaussée');
+/** Rien à retirer à cet étage. */
+const bare = (i: number) => { const f = plan.factory!; return !f.lines.some((l) => l.floor === i) && (i > 0 || !f.stocks.length) && !handmade(plan, i).size; };
+/** Vide un étage après confirmation, qui dit ce qui disparaît et ce que cela change ailleurs. */
+function emptyFloor(i: number) {
+  const f = plan.factory!, gone = f.lines.filter((l) => l.floor === i), rest = f.lines.filter((l) => l.floor !== i), own = handmade(plan, i).size;
+  const what = [gone.length && `${gone.length} ligne(s) de production`, !i && f.stocks.length && `${f.stocks.length} stock(s)`, own && `${own} élément(s) posé(s) à la main`].filter(Boolean).join(', ');
+  const cut = new Set([...gone.map((l) => l.id), ...(i ? [] : f.stocks.map((s) => s.id))]);
+  const users = rest.filter((l) => Object.values(l.avail).some((a) => a.from && cut.has(a.from))).map((l) => l.name);
+  const notes = [users.length && `À alimenter ensuite depuis l'extérieur : ${users.join(', ')}.`, !i && f.collect && rest.length && 'Les produits des autres étages garderont un conteneur au rez-de-chaussée.'].filter(Boolean);
+  if (!confirm([`Vider ${floorThe(i)} ?`, `Seront supprimés : ${what}.`, ...notes, '(Ctrl+Z annule)'].join('\n'))) return;
+  setTool({ k: 'select' });
+  const text = floorThe(i);
+  run({ empty: i }, `${text[0].toUpperCase()}${text.slice(1)} : tout a été retiré.`);
+}
 const lineOfItem = (id: string) => plan.factory?.lines.find((l) => l.ids.includes(id));
 function factoryPanel() {
   const f = plan.factory, el = $('factory');
-  if (!f) { el.innerHTML = Object.keys(plan.items).length ? '<h3>Usine</h3><p class="note">Définissez un terrain et des étages pour y ajouter des lignes de production modifiables.</p><button data-u="plant">Créer une usine</button>' : ''; return; }
+  if (!f) { el.innerHTML = '<p class="note">Définissez un terrain et des étages pour y ajouter des lignes de production modifiables.</p><button data-u="plant">Créer une usine</button>'; return; }
   const tab = (v: string, text: string, on: boolean) => `<button data-storey="${v}"${on ? ' class="on"' : ''} aria-pressed="${on}">${text}</button>`;
   const from = (l: Production) => [...new Set(Object.values(l.avail).flatMap((a) => f.lines.filter((k) => k.id === a.from).map((k) => k.name))), ...(Object.values(l.avail).some((a) => f.stocks.some((s) => s.id === a.from)) ? ['les stocks'] : [])];
-  const card = (l: Production) => `<div class="card"><button class="card-name" data-u="select" data-id="${l.id}" title="Sélectionner et cadrer cette ligne">${esc(l.name)}</button>
+  const more = (what: string, name: string, data = '') => `<button class="more" data-u="${what}"${data} aria-haspopup="menu" aria-label="Autres actions : ${esc(name)}" title="Autres actions">⋯</button>`;
+  const card = (l: Production) => `<div class="line"><div class="bar"><button class="card-name" data-u="select" data-id="${l.id}" title="Sélectionner et cadrer cette ligne">${esc(l.name)}</button><button data-u="edit" data-id="${l.id}">Modifier</button>${more('line-menu', l.name, ` data-id="${l.id}"`)}</div>
     ${describe(plan, l).map((g) => `<div class="${g.rate !== undefined && g.rate < g.asked - 0.01 ? 'warn' : 'note'}">${esc(g.name)} : ${g.rate === undefined ? `${nf(g.asked, 2)}/min` : g.rate < g.asked - 0.01 ? `${nf(g.rate, 2)} sur ${nf(g.asked, 2)}/min` : `${nf(g.rate, 2)}/min`}</div>`).join('')}
-    ${from(l).length ? `<div class="note">Alimentée par ${esc(from(l).join(', '))}</div>` : ''}
-    <div class="acts"><button data-u="edit" data-id="${l.id}">Modifier</button><button data-u="copy" data-id="${l.id}">Dupliquer</button><button data-u="drop" data-id="${l.id}">Supprimer</button></div></div>`;
-  const pile = (s: M.Stock) => { const used = useOf(plan, s), all = supplyOf(s), n = s.ids.length / 3; return `<div class="${s.way === 'in' && used > all + 0.1 ? 'warn' : 'note'}">${esc(goodName(s.good))} : ${s.way === 'in' ? `${nf(used)} sur ${nf(all)}/min` : `${nf(used)}/min`}${n > 1 ? `, ${n} conteneurs` : ''}</div>`; };
-  const heap = (way: 'in' | 'out', title: string) => { const list = f.stocks.filter((s) => s.way === way); return list.length ? `<div class="note"><b>${title}</b></div>${list.map(pile).join('')}` : ''; };
-  const stocks = `<div class="card"><b>Stocks</b>${heap('in', 'Arrivages, utilisés')}${heap('out', 'Produits rangés')}${f.stocks.length ? '' : '<p class="note">Déclarez ici ce qui arrive dans l\'usine : les lignes s\'y serviront, et leurs produits peuvent y redescendre.</p>'}<div class="acts"><button data-u="stock">${f.stocks.length ? 'Modifier les stocks' : 'Préparer les stocks'}</button></div></div>`;
+    ${from(l).length ? `<div class="note">Alimentée par ${esc(from(l).join(', '))}</div>` : ''}</div>`;
+  const short = (s: M.Stock) => s.way === 'in' && useOf(plan, s) > supplyOf(s) + 0.1;
+  const pile = (s: M.Stock) => { const used = useOf(plan, s), n = s.ids.length / 3; return `<div class="${short(s) ? 'warn' : 'note'}">${esc(goodName(s.good))} : ${s.way === 'in' ? `${nf(used)} sur ${nf(supplyOf(s))}/min` : `${nf(used)}/min`}${n > 1 ? `, ${n} conteneurs` : ''}</div>`; };
+  const ins = f.stocks.filter((s) => s.way === 'in'), outs = f.stocks.filter((s) => s.way === 'out'), lack = ins.filter(short);
+  const heap = (list: M.Stock[], title: string) => (list.length ? `<h5>${title}</h5>${list.map(pile).join('')}` : '');
+  const count = (n: number, word: string) => (n ? [`${n} ${word}${n > 1 ? 's' : ''}`] : []);
+  // Un arrivage insuffisant reste visible même quand la liste est repliée.
+  const stocks = `<div class="line"><div class="bar"><b>Stocks</b><button data-u="stock">${f.stocks.length ? 'Modifier' : 'Préparer'}</button></div>${f.stocks.length
+    ? `${unfolded.has('stocks') ? '' : `<div class="lack">${lack.map(pile).join('')}</div>`}${fold('stocks', [...count(ins.length, 'arrivage'), ...count(outs.length, 'produit')].join(', '), heap(ins, 'Arrivages, utilisés') + heap(outs, 'Produits rangés'))}`
+    : '<div class="note">Ce qui arrive dans l\'usine et ce qu\'elle produit.</div>'}</div>`;
   const floors = Array.from({ length: f.floors }, (_, i) => f.floors - 1 - i).filter((i) => storey === null || storey === i);
-  el.innerHTML = `<h3>Usine</h3><p class="note">${f.w} × ${f.l} fondations, ${f.floors > 1 ? `${f.floors} étages de ${nf(f.height)} m${f.ground && f.ground !== f.height ? `, rez-de-chaussée de ${nf(f.ground)} m` : ''}` : '1 étage'}</p>
-    <div class="acts"><button data-u="plant">Réglages de l'usine</button>${f.lines.length > 1 ? '<button data-u="tidy" title="Refait toutes les lignes, pour mieux remplir le terrain">Tout ranger</button>' : ''}${f.links.length ? '<button data-u="relink" title="Recalcule les convoyeurs entre les lignes, par exemple après en avoir déplacé une">Refaire les liaisons</button>' : ''}</div>
-    <div class="acts"><button data-u="turn" title="Fait pivoter toute l'usine d'un quart de tour, dans le sens horaire">Pivoter l'usine</button><button data-u="flip" title="Demi-tour : ce qui sortait en bas sort en haut">Retourner l'usine</button></div>
+  el.innerHTML = `<div class="bar"><span class="note">${f.w} × ${f.l} fondations${f.floors > 1 ? `, ${f.floors} étages` : ''}</span><button class="drop" data-u="plant-menu" aria-haspopup="menu">Actions</button></div>
     ${f.floors > 1 ? `<div class="floors" role="group" aria-label="Étage affiché">${tab('', 'Tout', storey === null)}${Array.from({ length: f.floors }, (_, i) => tab(String(i), i ? String(i) : 'RDC', storey === i)).join('')}</div>` : ''}
-    ${floors.map((i) => `${f.floors > 1 ? `<h4>${floorName(i)}</h4>` : ''}${i ? '' : stocks}${f.lines.filter((l) => l.floor === i).map(card).join('')}<button class="add" data-u="add" data-floor="${i}">+ Ajouter une ligne de production</button>`).join('')}`;
+    ${floors.map((i) => `<section><div class="bar"><h4>${f.floors > 1 ? floorName(i) : 'Lignes de production'}</h4><button data-u="add" data-floor="${i}" title="Ajouter une ligne de production">+ Ligne</button>${bare(i) ? '' : more('floor-menu', floorThe(i), ` data-floor="${i}"`)}</div>${i ? '' : stocks}${f.lines.filter((l) => l.floor === i).map(card).join('')}</section>`).join('')}`;
 }
+/** Actions moins courantes, rangées derrière « Actions » et « ⋯ ». */
+function plantEntries(f: Factory): Entry[][] {
+  return [
+    [{ text: "Réglages de l'usine", run: () => openPlant() }],
+    [
+      ...(f.lines.length > 1 ? [{ text: 'Tout ranger', title: 'Refait toutes les lignes, pour mieux remplir le terrain', run: () => run({ all: true }, 'Usine rangée.') }] : []),
+      ...(f.links.length ? [{ text: 'Refaire les liaisons', title: 'Recalcule les convoyeurs entre les lignes, par exemple après en avoir déplacé une', run: () => run({}, 'Liaisons refaites.') }] : []),
+    ],
+    [
+      { text: "Pivoter d'un quart de tour", title: "Fait pivoter toute l'usine, dans le sens horaire", run: () => turnPlant(1, "Usine pivotée d'un quart de tour.") },
+      { text: 'Faire un demi-tour', title: 'Ce qui sortait en bas sort en haut', run: () => turnPlant(2, 'Usine retournée.') },
+    ],
+  ];
+}
+function dropLine(l: Production) {
+  const users = plan.factory!.lines.filter((k) => Object.values(k.avail).some((a) => a.from === l.id)).map((k) => k.name);
+  if (!confirm(`Supprimer « ${l.name} » ?${users.length ? ` ${users.join(', ')} devra être alimentée depuis l'extérieur.` : ''} (Ctrl+Z annule)`)) return;
+  run({ drop: [l.id] }, 'Ligne supprimée.');
+}
+const lineEntries = (l: Production): Entry[][] => [
+  [
+    { text: 'Sélectionner et cadrer', run: () => selectLine(l) },
+    { text: 'Dupliquer', run: () => openLine({ ...structuredClone(l), id: M.uid(), name: `${l.name} (copie)`.slice(0, 40), zone: undefined, ids: [] }) },
+  ],
+  [{ text: 'Supprimer', danger: true, run: () => dropLine(l) }],
+];
 /** Bloc affiché quand un élément d'une ligne est sélectionné. */
 function ownerBlock(): string {
   const owners = new Set([...selection].map(lineOfItem));
@@ -1130,8 +1380,13 @@ function ownerBlock(): string {
     return `<div class="card"><b>${esc(l.name)}</b><p class="note">Ces éléments font partie de cette ligne de production. Les retouches faites à la main sont perdues quand la ligne est modifiée.</p><div class="acts"><button data-u="edit" data-id="${l.id}">Modifier la ligne</button><button data-u="select" data-id="${l.id}">Tout sélectionner</button></div></div>`;
   }
   const pile = plan.factory?.stocks.find((s) => [...selection].every((id) => s.ids.includes(id)));
-  if (selection.size && pile) return `<div class="card"><b>${esc(stockName(pile))}</b><p class="note">${pile.way === 'in' ? 'Arrivage' : 'Produit de l\'usine'}. Vous pouvez déplacer ce conteneur avec son passage, puis « Refaire les liaisons ».</p><div class="acts"><button data-u="stock">Modifier les stocks</button></div></div>`;
+  if (selection.size && pile) return `<div class="card"><b>${esc(stockName(pile))}</b><p class="note">${pile.way === 'in' ? 'Arrivage' : 'Produit de l\'usine'}. Vous pouvez déplacer ce conteneur avec son passage, puis « Refaire les liaisons » (onglet Usine, « Actions »).</p><div class="acts"><button data-u="stock">Modifier les stocks</button></div></div>`;
   return selection.size && [...selection].every((id) => plan.factory?.links.includes(id)) ? '<div class="card"><b>Liaison entre lignes</b><p class="note">Refaite automatiquement quand une ligne change.</p></div>' : '';
+}
+function selectLine(l: Production) {
+  if (storey !== null && storey !== l.floor) showStorey(l.floor);
+  selection.clear(); for (const id of l.ids) if (plan.items[id] || plan.lines[id]) selection.add(id);
+  stay = true; refresh(); fit(selection);
 }
 function factoryClick(e: MouseEvent) {
   const b = (e.target as HTMLElement).closest<HTMLElement>('[data-u], [data-storey]'), f = plan.factory;
@@ -1144,33 +1399,27 @@ function factoryClick(e: MouseEvent) {
   if (u === 'stock') openStocks();
   else if (u === 'add') openLine(undefined, Number(b.dataset.floor));
   else if (u === 'edit' && l) openLine(l);
-  else if (u === 'copy' && l) openLine({ ...structuredClone(l), id: M.uid(), name: `${l.name} (copie)`.slice(0, 40), zone: undefined, ids: [] });
-  else if (u === 'select' && l) {
-    if (storey !== null && storey !== l.floor) showStorey(l.floor);
-    selection.clear(); for (const id of l.ids) if (plan.items[id] || plan.lines[id]) selection.add(id);
-    refresh(); fit(selection);
-  } else if (u === 'drop' && l) {
-    const users = f.lines.filter((k) => Object.values(k.avail).some((a) => a.from === l.id)).map((k) => k.name);
-    if (!confirm(`Supprimer « ${l.name} » ?${users.length ? ` ${users.join(', ')} devra être alimentée depuis l'extérieur.` : ''} (Ctrl+Z annule)`)) return;
-    run({ drop: [l.id] }, 'Ligne supprimée.');
-  } else if (u === 'tidy') run({ all: true }, 'Usine rangée.');
-  else if (u === 'relink') run({}, 'Liaisons refaites.');
-  else if (u === 'turn') turnPlant(1, 'Usine pivotée d\'un quart de tour.');
-  else if (u === 'flip') turnPlant(2, 'Usine retournée.');
+  else if (u === 'select' && l) selectLine(l);
+  else {
+    const r = b.getBoundingClientRect(), at = (title: string, groups: Entry[][]) => showMenu(title, groups, r.left, r.bottom + 4), i = Number(b.dataset.floor);
+    if (u === 'plant-menu') at('', plantEntries(f));
+    else if (u === 'line-menu' && l) at(l.name, lineEntries(l));
+    else if (u === 'floor-menu') at('', [[{ text: `Vider ${floorThe(i)}`, title: 'Retire tout ce qui se trouve à cet étage, pour recommencer', danger: true, run: () => emptyFloor(i) }]]);
+  }
 }
 /** Pivote l'usine entière, telle quelle ; signale ce qu'elle heurte désormais autour d'elle. */
 function turnPlant(r: number, text: string) {
   setTool({ k: 'select' });
   const before = analysis.problems.length;
   plan = turnFactory(plan, r); selection.clear(); commit(); fit();
-  toast(analysis.problems.length > before ? `${text} Elle gêne maintenant ce qui l'entoure : voir les problèmes signalés, ou Ctrl+Z.` : text);
+  toast(analysis.problems.length > before ? `${text} Elle gêne maintenant ce qui l'entoure : voir l'onglet « Contrôles », ou Ctrl+Z.` : text);
 }
 $('factory').addEventListener('click', factoryClick); $('inspector').addEventListener('click', factoryClick);
 /** Modification directe, sans fenêtre : l'usine n'est pas modifiable pendant le calcul. */
 function run(change: Change, text: string) {
   const wait = $<HTMLDialogElement>('busy');
   wait.showModal();
-  work(change, (r) => { wait.close(); if (isError(r)) toast(r.error); else adopt(r, text); });
+  work(change, (r) => { wait.close(); if (isError(r)) toast(r.error); else adopt(r, r.also.length ? `${text} Lignes refaites : ${r.also.join(', ')}.` : text); });
 }
 $('busy').addEventListener('cancel', stopWork);
 
@@ -1272,6 +1521,27 @@ const siteMadeBy: Record<string, string> = {};
 /** Nouvelle ligne : prend d'office dans les stocks ce qui s'y trouve. */
 let fresh = false;
 let siteTimer = 0, result: Outcome | null = null;
+/** Étape affichée, et ligne déjà dans l'usine (« Appliquer » reste alors accessible partout). */
+let siteStep = 0, siteKnown = false;
+const siteTabs = [...document.querySelectorAll<HTMLElement>('#site-nav button')], siteSections = [...document.querySelectorAll<HTMLElement>('#site-steps > section')];
+const stepName = (i: number) => siteTabs[i].textContent!.slice(3);
+function goStep(i: number, focus = true) {
+  siteStep = i;
+  siteSections.forEach((s, k) => { s.hidden = k !== i; });
+  siteTabs.forEach((t, k) => { if (k === i) t.setAttribute('aria-current', 'step'); else t.removeAttribute('aria-current'); });
+  const last = i === siteTabs.length - 1;
+  $('site-back').hidden = !i; $('site-next').hidden = last; $('site-go').hidden = !last && !siteKnown;
+  $('site-next').classList.toggle('on', !siteKnown);
+  $('site-steps').scrollTop = 0;
+  if (focus) siteSections[i].querySelector<HTMLElement>('h3')!.focus();
+}
+/** Étape où corriger une impossibilité, d'après son message. */
+const fixStep = (text: string) => (/Ressources insuffisantes|il manque|boucle/.test(text) ? 1 : /quantité|au moins un produit|recette|être fabriqué|machines \(maximum|étage est trop bas|étage n'existe|ne reste plus de place/.test(text) ? 0 : 2);
+/** Verdict du bandeau ; `fix` : étape à revoir. */
+function siteState(html: string, fix?: number) {
+  siteTabs.forEach((t, k) => t.classList.toggle('fix', k === fix));
+  $('site-state').innerHTML = html + (fix === undefined ? '' : `<button type="button" data-step="${fix}">Voir « ${stepName(fix)} »</button>`);
+}
 
 function openLine(l?: Production, floor = storey ?? (plan.factory?.stocks.length && plan.factory.floors > 1 ? 1 : 0)) {
   const f = plan.factory;
@@ -1279,7 +1549,7 @@ function openLine(l?: Production, floor = storey ?? (plan.factory?.stocks.length
   setTool({ k: 'select' });
   const known = l && f.lines.some((k) => k.id === l.id);
   site = l ? structuredClone(l) : newLine(f, floor, M.uid());
-  raised.clear(); fresh = !known;
+  raised.clear(); fresh = !known; siteKnown = !!known;
   $('site-title').textContent = known ? 'Modifier la ligne de production' : 'Ajouter une ligne de production';
   $('site-go').textContent = known ? 'Appliquer' : 'Ajouter la ligne';
   field('site-name').value = site.name;
@@ -1293,13 +1563,14 @@ function openLine(l?: Production, floor = storey ?? (plan.factory?.stocks.length
   $('site-replace').hidden = !known;
   // Tout redescend au stock : le choix général ne sert à rien.
   $('site-leave').parentElement!.hidden = f.collect;
-  siteZone(); siteGoods(); sitePreview(); siteDialog.showModal();
+  siteZone(); siteGoods(); sitePreview(); goStep(0, false); siteDialog.showModal();
+  $('site-goods').querySelector<HTMLElement>('select')?.focus();
 }
 function siteZone() {
   $('site-zone').hidden = !site.zone;
   if (site.zone) for (const k of ['x', 'z', 'w', 'l'] as const) field(`zone-${k}`).value = String(site.zone[k]);
 }
-const doorOptions = (cur: M.Door | undefined, base: M.Door, down = false) => [option('auto', down ? 'Stock du rez-de-chaussée' : `Comme choisi plus bas (${{ '': 'conteneur', wall: 'mur', floor: 'sol' }[base]})`, cur === undefined), option('', 'Conteneur', cur === ''), option('wall', 'Mur', cur === 'wall'), option('floor', 'Sol', cur === 'floor')].join('');
+const doorOptions = (cur: M.Door | undefined, base: M.Door, down = false) => [option('auto', down ? 'Stock du rez-de-chaussée' : `${{ '': 'Conteneur', wall: 'Mur', floor: 'Sol' }[base]} (par défaut)`, cur === undefined), option('', 'Conteneur', cur === ''), option('wall', 'Mur', cur === 'wall'), option('floor', 'Sol', cur === 'floor')].join('');
 /** Lignes qui prennent un produit de celle-ci. */
 const clientsOf = (g: string) => plan.factory!.lines.filter((k) => k.id !== site.id && k.avail[g]?.from === site.id);
 const recipeOptions = (good: string, cur: string | undefined) => makersOf(good).map((r) => option(r.id, `${shortName(BUILDINGS.get(r.m)!.name)}${r.id === defaultChoice(good) ? '' : ` (${r.fr})`} ← ${r.in.map(([g]) => goodName(g)).join(', ')}`, r.id === cur)).join('');
@@ -1307,11 +1578,11 @@ function siteGoods() {
   const list = targets();
   $('site-goods').innerHTML = site.goods.map((g, i) => {
     const clients = clientsOf(g.good), need = clients.length ? demandOn(plan, site, g.good) : 0;
-    return `<div class="site-good"><select data-good-at="${i}" aria-label="Produit ${i + 1}">${list.map((t) => option(t.id, t.fr, t.id === g.good)).join('')}</select>
-    <label><input data-rate-at="${i}" type="number" min="0.01" step="any" value="${g.rate || ''}" aria-label="Quantité par minute du produit ${i + 1}"> /min</label>
-    ${makersOf(g.good).length > 1 ? `<label class="made">Recette <select data-made="${g.good}" aria-label="Recette du produit ${i + 1}">${recipeOptions(g.good, recipeFor(g.good, site.choices))}</select></label>` : ''}
-    ${clients.length ? `<span class="note">vers ${esc(clients.map((c) => c.name).join(', '))} (${nf(need, 2)}/min)</span>` : `<label>Départ <select class="door" data-door-at="${i}">${doorOptions(g.door, site.leave, collected(plan.factory!, { ...site, goods: [{ ...g, door: undefined }] }, g.good))}</select></label>`}
-    <button type="button" data-drop="${i}" aria-label="Retirer ce produit"${site.goods.length > 1 ? '' : ' disabled'}>Retirer</button></div>`;
+    return `<div class="site-good"><label>Produit<select data-good-at="${i}" aria-label="Produit ${i + 1}">${list.map((t) => option(t.id, t.fr, t.id === g.good)).join('')}</select></label>
+    <label>Quantité/min<input data-rate-at="${i}" type="number" min="0.01" step="any" value="${g.rate || ''}" aria-label="Quantité par minute du produit ${i + 1}"></label>
+    ${clients.length ? `<span class="note">vers ${esc(clients.map((c) => c.name).join(', '))} (${nf(need, 2)}/min)</span>` : `<label>Sortie du produit<select data-door-at="${i}">${doorOptions(g.door, site.leave, collected(plan.factory!, { ...site, goods: [{ ...g, door: undefined }] }, g.good))}</select></label>`}
+    ${site.goods.length > 1 ? `<button type="button" data-drop="${i}" aria-label="Retirer le produit ${i + 1}">Retirer</button>` : ''}
+    ${makersOf(g.good).length > 1 ? `<label class="made">Recette<select data-made="${g.good}" aria-label="Recette du produit ${i + 1}">${recipeOptions(g.good, recipeFor(g.good, site.choices))}</select></label>` : ''}</div>`;
   }).join('');
 }
 /** Lignes pouvant fournir un objet, avec ce qu'elles ont encore de libre. */
@@ -1349,15 +1620,14 @@ function sitePreview() {
       const up = raised.has(s.good), fix = linked.line.goods?.some((g) => g.good === s.good);
       short.push(`<p class="warn">${esc(linked.line.name)} n'a que ${nf(linked.free, 2)} ${name}/min de libre, il en faut ${nf(s.rate, 2)}. ${fix ? `<label><input type="checkbox" data-raise="${s.good}"${up ? ' checked' : ''}> Augmenter sa production en même temps</label>` : ''}</p>`);
     } else raised.delete(s.good);
-    const cell = (k: 'q' | 'n', what: string, empty: string) => (own ? `<input type="number" min="${k === 'n' ? 1 : 0}" step="${k === 'n' ? 1 : 'any'}" data-key="${k}${s.good}" data-avail="${k}" data-res="${s.good}" value="${a[k] ?? ''}" placeholder="${empty}" aria-label="${what} : ${name}">` : '');
-    return `<tr><td>${name}</td><td>${nf(s.rate, 2)}</td><td>${origin.length ? `<select data-key="r${s.good}" data-recipe="${s.good}" aria-label="Origine de ${name}">${origin.join('')}</select>` : 'Matière première'}</td>
-      <td>${!own ? '' : linked ? 'Liaison' : `<select class="door" data-key="d${s.good}" data-door="${s.good}" aria-label="Arrivée de ${name}">${doorOptions(a.door, site.enter)}</select>`}</td><td>${cell('q', 'Quantité disponible par minute', 'illimité')}</td><td>${cell('n', "Nombre d'entrées maximal", 'auto')}</td></tr>`;
+    const cell = (k: 'q' | 'n', label: string, what: string, empty: string) => `<label>${label}<input type="number" min="${k === 'n' ? 1 : 0}" step="${k === 'n' ? 1 : 'any'}" data-key="${k}${s.good}" data-avail="${k}" data-res="${s.good}" value="${a[k] ?? ''}" placeholder="${empty}" aria-label="${what} : ${name}"></label>`;
+    return `<div class="site-part"><span>${name}</span><span class="q">${nf(s.rate, 2)}/min</span>${origin.length ? `<select data-key="r${s.good}" data-recipe="${s.good}" aria-label="Origine de ${name}">${origin.join('')}</select>` : '<span>Matière première</span>'}
+      ${!own ? '' : `<div class="more">${linked ? '<span class="note">Reliée automatiquement</span>' : `<label>Arrivée<select data-key="d${s.good}" data-door="${s.good}" aria-label="Arrivée de ${name}">${doorOptions(a.door, site.enter)}</select></label>`}${cell('q', 'Disponible/min', 'Quantité disponible par minute', 'illimité')}${cell('n', 'Entrées maximum', "Nombre d'entrées maximal", 'auto')}</div>`}</div>`;
   };
-  const ingots = parts.filter((s) => isIngot(s.good)), body = parts.map(row).join('');
-  $('site-parts').innerHTML = !parts.length ? '' : `<h3>Ressources et composants</h3>
-    <p class="note">Chaque objet peut être fabriqué ici, venir de l'extérieur, ou être fourni par une autre ligne, même à un autre étage. Pour une ressource limitée, indiquez ce qui arrive par minute et le nombre d'entrées.</p>
-    ${ingots.length ? `<label class="gen-opt"><input type="checkbox" data-key="ingots" id="site-ingots"${ingots.every((s) => !s.recipe) ? ' checked' : ''}> Ne pas fabriquer les lingots : les faire arriver par une entrée</label>` : ''}
-    <div class="gen-table site-table"><table><thead><tr><th>Objet</th><th>Besoin/min</th><th>Origine</th><th>Arrivée</th><th>Disponible/min</th><th>Entrées max.</th></tr></thead><tbody>${body}</tbody></table></div>${short.join('')}`;
+  const ingots = parts.filter((s) => isIngot(s.good)), made = parts.filter((s) => s.recipe).map(row).join(''), brought = parts.filter((s) => !s.recipe).map(row).join('');
+  const bars = ingots.length ? `<label class="check"><input type="checkbox" data-key="ingots" id="site-ingots"${ingots.every((s) => !s.recipe) ? ' checked' : ''}> Faire venir les lingots</label>` : '';
+  $('site-parts').innerHTML = !parts.length ? '<p class="note">Choisissez d\'abord un produit et une quantité.</p>' : `${short.join('')}${made ? `<div class="site-head"><h4>Fabriqué dans la ligne</h4>${bars}</div>${made}` : ''}
+    ${brought ? `<div class="site-head"><h4>À faire venir</h4>${made ? '' : bars}</div>${brought}` : ''}`;
   if (at) siteDialog.querySelector<HTMLElement>(`[data-key="${at}"]`)?.focus();
   siteSearch();
 }
@@ -1380,6 +1650,7 @@ function siteSearch() {
   clearTimeout(siteTimer); stopWork(); result = null;
   $<HTMLButtonElement>('site-go').disabled = true;
   $('site-result').innerHTML = '<p class="note">Recherche de la meilleure implantation…</p>';
+  siteState('<p class="note">Recherche de la meilleure implantation…</p>');
   siteTimer = window.setTimeout(() => {
     let change: Change;
     try { change = siteChange(); } catch (e) { return siteShow({ error: (e as Error).message }); }
@@ -1388,24 +1659,31 @@ function siteSearch() {
 }
 function siteShow(a: Reply) {
   const el = $('site-result');
-  if (isError(a)) { el.innerHTML = `<p class="warn">${esc(a.error)}</p>`; return; }
+  if (isError(a)) { el.innerHTML = `<p class="warn">${esc(a.error)}</p>`; siteState(`<p class="warn">Impossible : ${esc(a.error)}</p>`, fixStep(a.error)); return; }
   result = a;
   const p = a.placed[site.id], by = p.by.filter(([g]) => !collected(a.plan.factory!, site, g)), cut = p.goods.some((g) => g.rate < g.asked - 1e-6), up = Object.keys(a.placed).filter((id) => id !== site.id).map((id) => a.plan.factory!.lines.find((l) => l.id === id)!.name);
-  el.innerHTML = `<p class="gen-sum"><b>${p.machines}</b> machine${p.machines > 1 ? 's' : ''}, <b>${nf(p.power)}</b> MW, ${p.shards ? `<b>${p.shards}</b> éclat${p.shards > 1 ? 's' : ''} de charge, ` : ''}<b>${p.w} × ${p.l} m</b>${p.blocks > 1 ? `, en ${p.blocks} blocs côte à côte` : ''}</p>
-    <div class="site-sum"><table><thead><tr><th>Produit</th><th>Demandé</th><th>Retenu</th><th>Limité par</th></tr></thead><tbody>${p.goods.map((g) => {
+  const kinds = new Map<string, number>(), count = `${p.machines} machine${p.machines > 1 ? 's' : ''}, ${nf(p.power)} MW`;
+  for (const s of p.steps) { const k = shortName(BUILDINGS.get(RECIPES.get(s.recipe)!.m)!.name); kinds.set(k, (kinds.get(k) ?? 0) + s.machines); }
+  el.innerHTML = `<div class="site-sum"><div><h4>Production par minute</h4><table><thead><tr><th>Produit</th><th>Demandé</th><th>Retenu</th></tr></thead><tbody>${p.goods.map((g) => {
       const less = g.rate < g.asked - 1e-6;
-      return `<tr><td>${esc(goodName(g.good))}</td><td>${nf(g.asked, 2)}</td><td class="${less ? 'warn' : 'plus'}">${nf(g.rate, 2)}</td><td>${less ? esc(g.why.join(', ')) : '–'}</td></tr>`; }).join('')}</tbody></table>
-    <table><thead><tr><th>Ressource</th><th>Utilisé</th><th>Disponible</th><th>Entrées</th></tr></thead><tbody>${p.sources.map((s) =>
+      return `<tr><td>${esc(goodName(g.good))}${less ? `<div class="note">Limité par : ${esc(g.why.join(', '))}</div>` : ''}</td><td>${nf(g.asked, 2)}</td><td class="${less ? 'warn' : 'plus'}">${nf(g.rate, 2)}</td></tr>`; }).join('')}</tbody></table></div>
+    <div><h4>À apporter par minute</h4><table><thead><tr><th>Ressource</th><th>Utilisé</th><th>Disponible</th><th>Entrées</th></tr></thead><tbody>${p.sources.map((s) =>
       `<tr><td>${esc(goodName(s.good))}</td><td>${nf(s.need)}</td><td>${s.limit === undefined ? '–' : nf(s.limit)}</td><td>${s.entries}</td></tr>`).join('')}</tbody></table></div>
-    ${cut ? `<p class="warn">Tout ne passe pas : la production a été réduite.${!site.shards && p.goods.some((g) => g.why.includes('place')) ? ' Des éclats de charge peuvent en faire tenir davantage : voir ci-dessus.' : ''}</p>` : ''}
+    <div><h4>Machines</h4><table><tbody>${[...kinds].map(([k, n]) => `<tr><td>${esc(k)}</td><td>${n}</td></tr>`).join('')}</tbody></table></div>
+    <div><h4>Installation</h4><table><tbody><tr><td>Étage</td><td>${floorName(site.floor)}</td></tr><tr><td>Emprise</td><td>${p.w} × ${p.l} m${p.blocks > 1 ? `, ${p.blocks} blocs` : ''}</td></tr><tr><td>Électricité</td><td>${nf(p.power)} MW</td></tr>${p.shards ? `<tr><td>Éclats de charge</td><td>${p.shards}</td></tr>` : ''}</tbody></table></div></div>
+    ${cut ? `<p class="warn">Tout ne passe pas : la production a été réduite.${!site.shards && p.goods.some((g) => g.why.includes('place')) ? ' Des éclats de charge peuvent en faire tenir davantage : voir « Installation ».' : ''}</p>` : ''}
     ${up.length ? `<p class="note">Sera aussi refaite : ${esc(up.join(', '))}.</p>` : ''}${a.notes.map((n) => `<p class="warn">${esc(n)}</p>`).join('')}
     ${by.length ? `<p class="warn">Sous-produits à évacuer, sinon la ligne se bloquera une fois leur stockage plein : ${esc(by.map(([g, q]) => `${goodName(g)} ${nf(q)}/min`).join(', '))}. Une autre ligne peut les utiliser.</p>` : ''}`;
+  const why = [...new Set(p.goods.flatMap((g) => (g.rate < g.asked - 1e-6 ? g.why : [])))], warned = a.notes.length + (by.length ? 1 : 0);
+  if (cut) siteState(`<p class="warn">Production réduite. Limitée par : ${esc(why.join(', '))}</p><p class="note">${count}</p>`, why.some((w) => /place|machines au maximum/.test(w)) ? 2 : 1);
+  else if (warned) siteState(`<p class="warn">Possible, avec ${warned > 1 ? `${warned} avertissements` : 'un avertissement'}</p><p class="note">${count}</p>`, siteStep === 3 ? undefined : 3);
+  else siteState(`<p class="plus">Tout tient</p><p class="note">${count}</p>`);
   $<HTMLButtonElement>('site-go').disabled = false;
 }
 siteDialog.addEventListener('input', (e) => {
   const f = e.target as HTMLInputElement, z = f.id.match(/^zone-([xzwl])$/)?.[1] as 'x' | 'z' | 'w' | 'l' | undefined;
   if (f.id === 'site-name') { site.name = f.value.trim() || site.name; return; }
-  if (z && site.zone) site.zone[z] = f.valueAsNumber || 0;
+  if (z && site.zone) site.zone[z] = Math.max(0, Math.floor(f.valueAsNumber || 0));
   else if (f.dataset.rateAt) site.goods[Number(f.dataset.rateAt)].rate = f.valueAsNumber || 0;
   else return;
   sitePreview();
@@ -1454,16 +1732,21 @@ $('site-add').addEventListener('click', () => {
   $('site-goods').querySelector<HTMLElement>(`[data-good-at="${site.goods.length - 1}"]`)?.focus();
 });
 $('site-cancel').addEventListener('click', () => siteDialog.close());
+$('site-back').addEventListener('click', () => goStep(siteStep - 1));
+siteDialog.addEventListener('click', (e) => { const i = (e.target as HTMLElement).dataset.step; if (i !== undefined) goStep(Number(i)); });
 // L'événement peut arriver en retard, la fenêtre étant déjà rouverte : ne pas arrêter la nouvelle recherche.
 siteDialog.addEventListener('close', () => { if (siteDialog.open) return; clearTimeout(siteTimer); stopWork(); });
 on('line-add', () => openLine());
 siteDialog.querySelector('form')!.addEventListener('submit', (e) => {
   e.preventDefault();
+  // « Entrée » dans un champ passe à la suite, comme « Suivant ».
+  if (siteStep < siteTabs.length - 1 && (e as SubmitEvent).submitter !== $('site-go')) return goStep(siteStep + 1);
   if (!result) return;
   const o = result, l = o.plan.factory!.lines.find((k) => k.id === site.id)!, first = o.plan.factory!.lines.length === 1;
   l.name = site.name.slice(0, 40);
   siteDialog.close();
   if (storey !== null && storey !== site.floor) storey = site.floor;
+  showPane('plant');
   adopt(o, 'Ligne enregistrée. « Modifier », à droite, permet de la reprendre.');
   if (first) fit();
 });

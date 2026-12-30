@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as M from '../src/model.ts';
 import { GenerateError } from '../src/generate.ts';
-import { freeRects, rebuild, turnFactory } from '../src/workshop.ts';
+import { freeRects, handmade, rebuild, turnFactory } from '../src/workshop.ts';
 import { doorsOf, isLift } from '../src/links.ts';
 import { dryPipes, placePumps } from '../src/pumps.ts';
 import { powerOf } from '../src/recipes.ts';
@@ -59,6 +59,34 @@ test('ce que l\'utilisateur a posé est conservé et contourné', () => {
   const q = apply(p, { factory: plant(16, 16), lines: [line('cable', 0, [['Cable', 30]])] }).plan;
   assert.deepEqual(q.items.moi, p.items.moi);
   assert.deepEqual(apply(q, { drop: ['cable'] }).plan.items.moi, p.items.moi);
+});
+
+test('vider un étage : lignes, éléments posés à la main et stocks, sans toucher au reste', () => {
+  const p = M.emptyPlan(), box = (id: string, x: number, y: number) => { p.items[id] = { id, t: 'container', x, y, z: 100, r: 0 }; };
+  box('bas', 20, 0); box('haut', 20, 20); box('dehors', 300, 20); box('haut2', 20, 20); p.items.haut2.z = 116;
+  p.lines.tapis = { id: 'tapis', t: 'belt1', a: { b: 'haut', port: 1 }, b: { b: 'haut2', port: 0 }, pts: [] };
+  const q = apply(p, { factory: plant(16, 16, 2), stocks: [newStock('in', 'OreIron', 'fer')], lines: [screws(), plates(1), line('cable', 0, [['Cable', 30]])] }).plan;
+  // Un convoyeur aux deux bouts libres compte aussi, à son étage seulement.
+  const free = structuredClone(q);
+  free.lines.libre = { id: 'libre', t: 'belt1', a: { p: [40, 21, 100] }, b: { p: [60, 21, 100] }, pts: [] };
+  assert.deepEqual([[...handmade(free, 0)], [...handmade(free, 1)].sort()], [['bas'], ['haut', 'haut2', 'libre', 'tapis']]);
+  for (const r of [0, 1]) {
+    const s = r ? turnFactory(q, r) : q, up = apply(s, { empty: 1 }).plan, down = apply(s, { empty: 0 }).plan;
+    assert.deepEqual(up.factory!.lines.map((l) => l.id), ['vis', 'cable']);
+    assert.deepEqual([!!up.items.bas, !!up.items.haut, !!up.items.dehors, !!up.lines.tapis], [true, false, true, false]);
+    assert.equal(up.factory!.stocks.length, 1);
+    // Le sol est refait sous « dehors », et nulle part ailleurs.
+    assert.deepEqual(Object.values(up.items).filter((i) => i.id !== 'dehors' && i.y >= 20 && Math.abs(i.x - up.items.dehors.x) + Math.abs(i.z - up.items.dehors.z) > 16), []);
+    assert.deepEqual(down.factory!.lines.map((l) => [l.id, l.avail.IronScrew.from]), [['plaques', undefined]]);
+    assert.deepEqual([!!down.items.bas, !!down.items.haut, !!down.lines.tapis, down.factory!.stocks.length], [false, true, true, 0]);
+    // Un étage vidé se remplit à nouveau.
+    assert.equal(apply(up, { lines: [plates(1)] }).plan.factory!.lines.length, 3);
+  }
+  // Produits rangés au rez-de-chaussée : ceux des autres étages y gardent un conteneur.
+  const c = apply(E, { factory: plant(16, 16, 2, { collect: true }), lines: [screws(), line('cable', 1, [['Cable', 30]])] }).plan;
+  assert.deepEqual(apply(c, { empty: 0 }).plan.factory!.stocks.map((k) => k.good), ['Cable']);
+  // Une usine d'un seul étage se vide aussi.
+  assert.deepEqual(apply(apply(E, { factory: plant(16, 16), lines: [screws()] }).plan, { empty: 0 }).plan.items, {});
 });
 
 test('réglages de l\'usine : hauteur, terrain, étages, sol', () => {

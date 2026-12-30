@@ -25,7 +25,7 @@ const title = (r: Recipe) => goodName((r.out.length && !r.id.startsWith('burn_')
 export const recipeTitle = title;
 for (const l of byMachine.values()) l.sort((a, b) => Number(a.alt) - Number(b.alt) || title(a).localeCompare(title(b), 'fr'));
 export const recipesFor = (m: string): readonly Recipe[] => byMachine.get(m) ?? [];
-export const hasPurity = (m: string) => m in EXTRACTORS && m !== 'water';
+export const hasPurity = (m: string) => Object.hasOwn(EXTRACTORS, m) && m !== 'water'; // pas `in` : « constructor » y serait toujours
 export const PURITIES: [number, string][] = [[0.5, 'Impur'], [1, 'Normal'], [2, 'Pur']];
 
 /** Passages dans un mur ou dans le sol : la ligne continue hors du plan. */

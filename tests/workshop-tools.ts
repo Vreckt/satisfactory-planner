@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import * as M from '../src/model.ts';
 import { analyseFlow } from '../src/flow.ts';
-import { rebuild, type Change } from '../src/workshop.ts';
+import { rebuild, type Change, type Outcome } from '../src/workshop.ts';
 import { dryPipes } from '../src/pumps.ts';
 import { doorsOf, floorY, isLift } from '../src/links.ts';
 
@@ -11,8 +11,13 @@ export const plant = (w: number, l: number, floors = 1, more: Partial<M.Factory>
 
 /** Applique la modification, puis vérifie toute l'usine. */
 export function apply(plan: M.Plan, change: Change, linked = true) {
-  const before = JSON.stringify(plan), out = rebuild(plan, change), p = out.plan, f = p.factory!;
+  const before = JSON.stringify(plan), out = rebuild(plan, change);
   assert.equal(JSON.stringify(plan), before, 'plan reçu modifié');
+  return check(out, linked);
+}
+/** Vérifie toute une usine. */
+export function check(out: Outcome, linked = true) {
+  const p = out.plan, f = p.factory!;
   const geo = M.analyse(p), flow = analyseFlow(p), texts = [...geo.problems, ...flow.problems].map((k) => k.text);
   assert.deepEqual(texts.slice(0, 4), []);
   if (linked) {

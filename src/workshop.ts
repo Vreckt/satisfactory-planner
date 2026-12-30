@@ -14,7 +14,7 @@ import { placePumps } from './pumps.ts';
 
 /** Espace laissé entre deux lignes. */
 const GAP = 2;
-export interface Change { /** Lignes ajoutées ou modifiées. */ lines?: Production[]; /** Lignes retirées. */ drop?: string[]; /** Stocks du rez-de-chaussée : la liste complète, sans quoi ils ne changent pas. */ stocks?: Stock[]; /** Nouveau terrain, étages, sol, règles de liaison. */ factory?: Partial<Omit<Factory, 'lines' | 'slabs' | 'links' | 'stocks'>>; /** Refait toutes les lignes, pour les ranger au mieux. */ all?: boolean }
+export interface Change { /** Lignes ajoutées ou modifiées. */ lines?: Production[]; /** Lignes retirées. */ drop?: string[]; /** Étage à vider : lignes, éléments posés à la main et, au rez-de-chaussée, stocks. */ empty?: number; /** Stocks du rez-de-chaussée : la liste complète, sans quoi ils ne changent pas. */ stocks?: Stock[]; /** Nouveau terrain, étages, sol, règles de liaison. */ factory?: Partial<Omit<Factory, 'lines' | 'slabs' | 'links' | 'stocks'>>; /** Refait toutes les lignes, pour les ranger au mieux. */ all?: boolean }
 export type Placed = Omit<FactoryPlan, 'clip'>;
 export interface Outcome { plan: Plan; placed: Record<string, Placed>; /** Lignes refaites sans avoir été demandées. */ also: string[]; notes: string[] }
 
@@ -37,6 +37,15 @@ export function madeBy(plan: Plan, p: Pick<Production, 'ids'>): Map<string, numb
   const out = new Map<string, number>();
   for (const id of p.ids) { const io = plan.items[id]?.io; if (io?.way === 'out') out.set(io.g, (out.get(io.g) ?? 0) + io.q); }
   return out;
+}
+
+/** Ce que l'utilisateur a posé lui-même sur le terrain à cet étage, fondations comprises ; mêmes limites de hauteur que l'affichage d'un étage. */
+export function handmade(plan: Plan, floor: number): Set<string> {
+  const f = plan.factory!, y0 = floor ? floorY(f, floor) : -Infinity, y1 = floor < f.floors - 1 ? floorY(f, floor + 1) : Infinity;
+  const known = new Set([...f.lines.flatMap((l) => l.ids), ...f.stocks.flatMap((s) => s.ids), ...f.slabs, ...f.links]);
+  const on = (x: number, y: number, z: number) => x >= f.x && x <= f.x + f.w * FOUNDATION && z >= f.z && z <= f.z + f.l * FOUNDATION && y >= y0 - 0.01 && y < y1 - 0.01;
+  const held = (e: End) => { if (!isBuildingEnd(e)) return on(...e.p); const i = plan.items[e.b]; return !!i && on(i.x, i.y, i.z); };
+  return new Set([...Object.values(plan.items).filter((i) => on(i.x, i.y, i.z)), ...Object.values(plan.lines).filter((l) => held(l.a) && held(l.b))].map((k) => k.id).filter((id) => !known.has(id)));
 }
 
 /** Place occupée par une ligne, au sol. */
@@ -205,6 +214,11 @@ function build(source: Plan, change: Change, move?: { dx: number; dz: number }):
   const plan = structuredClone(source), notes: string[] = [], also: string[] = [];
   plan.factory ??= newFactory();
   const old = plan.factory, seat = new Map<string, Box | null>();
+  if (change.empty !== undefined) {
+    const floor = change.empty;
+    remove(plan, handmade(plan, floor));
+    change = { ...change, drop: [...change.drop ?? [], ...old.lines.filter((l) => l.floor === floor).map((l) => l.id)], ...(!floor && { stocks: [] }) };
+  }
   unlink(plan);
   remove(plan, new Set(old.slabs)); old.slabs = [];
   const clear = (l: Production) => { remove(plan, new Set(l.ids)); l.ids = []; };

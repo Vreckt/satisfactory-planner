@@ -10,6 +10,7 @@
 <header>
   <button class="drop" popovertarget="menu-plants">Mes usines</button>
   <input id="name" title="Nom de l'usine ouverte : cliquer pour le changer" aria-label="Nom de l'usine" spellcheck="false">
+  <button id="std-open" title="Crée une usine complète et optimisée à partir d'un produit et d'une taille">Usine standard</button>
   <span class="sep"></span>
   <button class="drop main" popovertarget="menu-add">Ajouter</button>
   <button id="site-open" title="Taille du terrain, nombre et hauteur des étages">Réglages de l'usine</button>
@@ -38,6 +39,8 @@
   <div class="menu" id="menu-add" popover>
     <button id="line-add">Ligne de production<small>Placée dans l'usine et reliée aux autres lignes. Reste modifiable.</small></button>
     <button id="gen-open">Ligne libre<small>Posée à côté, hors de l'usine. Se retouche seulement à la main.</small></button>
+    <hr>
+    <button id="autofloor">Fondations manquantes<small>Sous tout ce qui est posé au niveau de pose</small></button>
   </div>
   <div class="menu" id="menu-display" popover>
     <label><input type="checkbox" id="show-flow" checked><span>Débits<small>Quantité par minute sur chaque convoyeur et tuyau</small></span></label>
@@ -58,12 +61,16 @@
   <section id="stage">
     <canvas id="canvas"></canvas>
     <div id="marquee" hidden></div>
-    <div id="empty" hidden><h2>Usine vide</h2><p>Créez une usine avec son terrain et ses étages, puis ajoutez-y des lignes de production. Vous pouvez aussi poser les éléments du catalogue un par un.</p><button id="site-empty" class="on">Créer une usine</button> <button id="gen-empty">Ligne libre</button> <button id="example">Charger un exemple</button></div>
+    <div id="empty" hidden><h2>Usine vide</h2><p>Créez une usine avec son terrain et ses étages, puis ajoutez-y des lignes de production. Vous pouvez aussi poser les éléments du catalogue un par un.</p><button id="site-empty" class="on">Créer une usine</button> <button id="std-empty">Usine standard</button> <button id="gen-empty">Ligne libre</button> <button id="example">Charger un exemple</button></div>
     <div id="toast" role="status" hidden></div>
     <div id="hint"></div><div id="coords"></div>
   </section>
-  <aside><div id="inspector"></div><div id="factory"></div><div id="summary"></div><div id="problems"></div><div id="balance"></div></aside>
+  <aside aria-label="Informations">
+    <div id="tabs" role="group" aria-label="Contenu du panneau"><button data-pane="sel">Sélection</button><button data-pane="plant">Usine</button><button data-pane="stats">Bilan</button><button data-pane="checks">Contrôles<span id="checks-n" hidden></span></button></div>
+    <div id="panes"><div data-pane="sel" id="inspector"></div><div data-pane="plant" id="factory"></div><div data-pane="stats"><div id="summary"></div><div id="balance"></div><div id="parts"></div></div><div data-pane="checks" id="problems"></div></div>
+  </aside>
 </main>
+<div class="menu" id="context" role="menu" tabindex="-1" aria-label="Actions rapides" popover></div>
 <dialog id="taken" aria-labelledby="taken-title">
   <h2 id="taken-title">Ouvert dans une autre fenêtre</h2>
   <p>Vos modifications sont enregistrées. Continuez dans l'autre fenêtre, ou reprenez ici.</p>
@@ -82,6 +89,22 @@
     <label class="gen-opt" title="Tirés des électrolimaces. Chaque éclat ajoute 50 % à la cadence maximale : moins de machines, mais plus d'électricité">Éclats de charge, au plus par machine <select id="gen-boost"><option value="0">Aucun</option><option value="1">1 (jusqu'à 150 %)</option><option value="2">2 (jusqu'à 200 %)</option><option value="3">3 (jusqu'à 250 %)</option></select></label>
     <div id="gen-steps"></div>
     <div class="gen-end"><label><input type="checkbox" id="gen-floor" checked> Poser aussi les fondations</label><span class="grow"></span><button type="button" id="gen-cancel">Annuler</button><button type="submit" id="gen-go" class="on">Générer</button></div>
+  </form>
+</dialog>
+<dialog id="std" aria-labelledby="std-title">
+  <form method="dialog">
+    <h2 id="std-title">Créer une usine standard</h2>
+    <p class="note">Choisissez un produit et une taille : la quantité, les machines et le terrain sont calculés pour que tout tourne au plus près de 100 % sur le moins de place possible. L'usine ouverte n'est pas modifiée.</p>
+    <div class="gen-top">
+      <label class="wide">Produit<select id="std-good"></select></label>
+      <label class="wide">Ce que l'usine reçoit<select id="std-origin"><option value="raw">Matières premières</option><option value="ingots">Lingots</option><option value="parts">Ingrédients du produit</option></select></label>
+      <label title="Un exemplaire identique par étage">Étages identiques<input id="std-copies" type="number" min="1" max="20" step="1" value="1"></label>
+      <label title="L'outil n'utilisera jamais un convoyeur plus rapide">Convoyeur max.<select id="std-belt"></select></label>
+      <label title="L'outil n'utilisera jamais un tuyau plus rapide">Tuyau max.<select id="std-pipe"></select></label>
+    </div>
+    <div id="std-sizes" role="radiogroup" aria-label="Taille"></div>
+    <div id="std-result" aria-live="polite"></div>
+    <div class="gen-end"><span class="grow"></span><button type="button" id="std-cancel">Annuler</button><button type="submit" id="std-go" class="on">Créer l'usine</button></div>
   </form>
 </dialog>
 <dialog id="plant" aria-labelledby="plant-title">
@@ -141,36 +164,52 @@
 </dialog>
 <dialog id="busy" aria-label="Calcul en cours"><p>Mise à jour de l'usine… Échap pour annuler.</p></dialog>
 <dialog id="site" aria-labelledby="site-title">
-  <form method="dialog">
+  <form method="dialog" novalidate>
     <h2 id="site-title">Ligne de production</h2>
-    <div class="gen-top">
-      <label class="wide">Nom<input id="site-name" maxlength="40" spellcheck="false"></label>
-      <label>Étage<select id="site-floor"></select></label>
-      <label title="L'outil n'utilisera jamais un convoyeur plus rapide">Convoyeur max.<select id="site-belt"></select></label>
-      <label title="L'outil n'utilisera jamais un tuyau plus rapide">Tuyau max.<select id="site-pipe"></select></label>
+    <nav id="site-nav" aria-label="Étapes"><button type="button" data-step="0">1. Produits</button><button type="button" data-step="1">2. Composants</button><button type="button" data-step="2">3. Installation</button><button type="button" data-step="3">4. Vérification</button></nav>
+    <div id="site-steps">
+      <section>
+        <h3 tabindex="-1">Que doit produire cette ligne ?</h3>
+        <p class="note">Une ligne peut fabriquer plusieurs produits.</p>
+        <div id="site-goods"></div>
+        <button type="button" id="site-add">+ Ajouter un produit</button>
+        <div class="site-fields site-id"><label>Nom de la ligne<input id="site-name" maxlength="40" spellcheck="false"></label><label>Étage<select id="site-floor"></select></label></div>
+      </section>
+      <section>
+        <h3 tabindex="-1">Que fabriquer ici, que faire venir ?</h3>
+        <p class="note">Chaque composant peut être fabriqué dans la ligne, venir de l'extérieur ou être fourni par une autre ligne. Changez l'origine si besoin.</p>
+        <div id="site-parts"></div>
+      </section>
+      <section>
+        <h3 tabindex="-1">Comment l'installer dans l'usine ?</h3>
+        <p class="note">Ces valeurs conviennent dans la plupart des cas.</p>
+        <div class="site-groups">
+          <div><h4>Entrées et sorties</h4>
+            <label>Les ressources arrivent par<select id="site-enter"><option value="">Conteneur</option><option value="wall">Mur</option><option value="floor">Sol</option></select></label>
+            <label>Les produits partent par<select id="site-leave"><option value="">Conteneur</option><option value="wall">Mur</option><option value="floor">Sol</option></select></label>
+            <p class="note">Mur ou sol : un passage, bien moins encombrant qu'un conteneur. Le sol suppose un étage en dessous.</p></div>
+          <div><h4>Débit maximal</h4>
+            <label>Convoyeur<select id="site-belt"></select></label>
+            <label>Tuyau<select id="site-pipe"></select></label>
+            <p class="note">L'outil n'utilisera jamais plus rapide.</p></div>
+          <div><h4>Place</h4>
+            <label class="check"><input type="checkbox" id="site-auto"> Trouver la place automatiquement</label>
+            <div id="site-zone"><p class="note">En fondations, depuis le coin haut gauche du terrain :</p><div class="site-fields"><label>Vers la droite<input id="zone-x" type="number" min="0" step="1"></label><label>Vers le bas<input id="zone-z" type="number" min="0" step="1"></label><label>Largeur<input id="zone-w" type="number" min="1" step="1"></label><label>Longueur<input id="zone-l" type="number" min="1" step="1"></label></div></div>
+            <label>Éclats de charge (électrolimaces)<select id="site-shards"><option value="">Aucun</option><option value="auto">Seulement si la place manque</option><option value="max">Partout où ils font gagner de la place</option></select></label>
+            <label id="site-shard-field">Éclats disponibles<input id="site-shard-max" type="number" min="0" step="1" placeholder="illimité"></label>
+            <p class="note">Chaque éclat ajoute 50 % à la cadence d'une machine, trois au plus : moins de machines, mais plus d'électricité.</p></div>
+          <div><h4>Si les ressources ou la place manquent</h4>
+            <label class="check"><input type="checkbox" id="site-shrink"> Réduire la production à ce qui est possible</label>
+            <label>Répartition<select id="site-priority"><option value="">Équitable entre les produits</option><option value="1">Les premiers de la liste d'abord</option></select></label></div>
+        </div>
+      </section>
+      <section>
+        <h3 tabindex="-1">Tout est bon ?</h3>
+        <p class="note" id="site-replace" hidden>Seule cette ligne est refaite, avec les retouches faites dessus à la main. Ctrl+Z annule.</p>
+        <div id="site-result"></div>
+      </section>
     </div>
-    <h3>Productions voulues</h3>
-    <div id="site-goods"></div>
-    <div><button type="button" id="site-add">Ajouter un produit</button></div>
-    <div id="site-parts"></div>
-    <h3>Entrées et sorties</h3>
-    <div class="site-good"><label>Les ressources arrivent par <select id="site-enter"><option value="">Conteneur</option><option value="wall">Mur</option><option value="floor">Sol</option></select></label>
-      <label>Les produits partent par <select id="site-leave"><option value="">Conteneur</option><option value="wall">Mur</option><option value="floor">Sol</option></select></label></div>
-    <p class="note">Mur ou sol : un simple passage remplace le conteneur et prend beaucoup moins de place. Les passages muraux sont au bord du terrain ; les passages de sol supposent un étage en dessous.</p>
-    <h3>Emplacement</h3>
-    <label><input type="checkbox" id="site-auto"> Trouver la place automatiquement</label>
-    <div class="site-good" id="site-zone"><span class="note">En fondations, depuis le coin haut gauche du terrain :</span><label>à droite <input id="zone-x" type="number" min="0" step="1"></label><label>vers le bas <input id="zone-z" type="number" min="0" step="1"></label><label>largeur <input id="zone-w" type="number" min="1" step="1"></label><label>longueur <input id="zone-l" type="number" min="1" step="1"></label></div>
-    <h3>Si les ressources ou la place manquent</h3>
-    <label><input type="checkbox" id="site-shrink"> Réduire la production à ce qui est possible</label>
-    <label class="site-line">Répartition <select id="site-priority"><option value="">Équitable entre les produits</option><option value="1">Les premiers de la liste d'abord</option></select></label>
-    <h3>Éclats de charge (électrolimaces)</h3>
-    <div class="site-good"><label>Utilisation <select id="site-shards"><option value="">Aucun</option><option value="auto">Seulement si la place manque</option><option value="max">Partout où ils font gagner de la place</option></select></label>
-      <label id="site-shard-field">Éclats disponibles <input id="site-shard-max" type="number" min="0" step="1" placeholder="illimité"></label></div>
-    <p class="note">Chaque éclat ajoute 50 % à la cadence d'une machine, trois au plus. Moins de machines, mais plus d'électricité. La consommation de ressources ne change pas.</p>
-    <h3>Résultat</h3>
-    <div id="site-result" aria-live="polite"></div>
-    <p class="note" id="site-replace" hidden>Seule cette ligne est refaite, avec les retouches faites dessus à la main. Ctrl+Z annule.</p>
-    <div class="gen-end"><span class="grow"></span><button type="button" id="site-cancel">Annuler</button><button type="submit" id="site-go" class="on">Ajouter la ligne</button></div>
+    <div class="site-end"><div id="site-state" aria-live="polite"></div><button type="button" id="site-cancel">Annuler</button><button type="button" id="site-back">Retour</button><button type="submit" id="site-next">Suivant</button><button type="submit" id="site-go" class="on">Ajouter la ligne</button></div>
   </form>
 </dialog>
 <script type="module" src="/src/main.ts"></script>

@@ -53,13 +53,15 @@ Dans la fenêtre, « Importer » remplace la fabrication d'un objet par une simp
 
 ## Usine, étages et lignes de production
 
+« Usine standard », en haut, crée une usine complète : choisissez un produit, ce que l'usine reçoit (matières premières, lingots ou ingrédients) et une taille. La quantité est calculée pour que les machines tournent au plus près de 100 %, sur un petit terrain au format régulier. L'usine s'ouvre à part et reste modifiable.
+
 « Créer une usine » fixe le terrain, le nombre et la hauteur des étages. Tout se change ensuite dans « Réglages de l'usine ».
 
-Le panneau de droite liste les lignes par étage. Chacune garde ses réglages : « Modifier » ne refait que cette ligne, dans la place libre. Un composant peut venir de l'extérieur, être fabriqué sur place ou être fourni par une autre ligne, même à un autre étage : les convoyeurs et tuyaux de liaison sont alors posés automatiquement. « Tout ranger » replace toutes les lignes, « Refaire les liaisons » ne recalcule que les liaisons.
+Le panneau de droite a quatre onglets : « Sélection » (s'ouvre quand on choisit un élément), « Usine », « Bilan » et « Contrôles », avec le nombre de problèmes. « Usine » liste les lignes par étage ; les actions moins courantes sont derrière « Actions » et « ⋯ ». Chacune garde ses réglages : « Modifier » ne refait que cette ligne, dans la place libre. Un composant peut venir de l'extérieur, être fabriqué sur place ou être fourni par une autre ligne, même à un autre étage : les convoyeurs et tuyaux de liaison sont alors posés automatiquement. « Tout ranger » replace toutes les lignes, « Refaire les liaisons » ne recalcule que les liaisons.
 
 Si les ressources ou la place manquent, la production est réduite. Les éclats de charge (électrolimaces) sont en option. Les ressources arrivent et les produits partent par un conteneur, un mur ou le sol ; un passage prend beaucoup moins de place.
 
-« Préparer les stocks », au rez-de-chaussée, déclare ce qui arrive dans l'usine : objet, quantité par minute, nombre de conteneurs, côté du bâtiment. Les lignes s'y servent, dans la limite de ce qui arrive, et leurs produits redescendent dans d'autres conteneurs. Si l'intérieur est encombré, une liaison peut sortir par un mur et longer la façade.
+« Préparer », à côté de « Stocks » au rez-de-chaussée, déclare ce qui arrive dans l'usine : objet, quantité par minute, nombre de conteneurs, côté du bâtiment. Les lignes s'y servent, dans la limite de ce qui arrive, et leurs produits redescendent dans d'autres conteneurs. Si l'intérieur est encombré, une liaison peut sortir par un mur et longer la façade.
 
 Les retouches faites à la main sur une ligne sont perdues quand elle est modifiée. « Ligne libre », dans le menu « Ajouter », crée une ligne hors de l'usine, sans réglages gardés. Les pompes nécessaires aux liaisons de liquides qui montent sont posées automatiquement sur les tuyaux verticaux ; il reste à les alimenter en électricité.
 
