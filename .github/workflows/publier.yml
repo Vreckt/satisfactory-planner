@@ -1,0 +1,67 @@
+name: Publier
+
+# main : met le site à jour. Étiquette vX.Y.Z : publie le fichier à télécharger.
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  construire:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - name: Vérifier que les fichiers du jeu sont absents
+        run: test ! -e src/game-assets.bin
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: page
+          path: dist/index.html
+
+  site:
+    if: github.ref == 'refs/heads/main'
+    needs: construire
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    concurrency: site
+    steps:
+      - id: pages
+        uses: actions/deploy-pages@v5
+
+  version:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: construire
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: page
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          fichier="Planificateur-Satisfactory-${TAG#v}.html"
+          mv index.html "$fichier"
+          gh release create "$TAG" "$fichier" --repo "$GITHUB_REPOSITORY" --title "Planificateur $TAG" \
+            --notes "Téléchargez \`$fichier\` et ouvrez-le dans votre navigateur : aucune installation, aucune connexion nécessaire."

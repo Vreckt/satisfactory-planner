@@ -1,0 +1,8 @@
+node_modules
+dist
+__pycache__
+
+# Modèles et textures de Coffee Stain Studios : ne pas diffuser.
+src/game-assets.bin
+
+*.lnk

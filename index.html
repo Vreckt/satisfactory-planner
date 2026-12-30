@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Planificateur d'usine Satisfactory</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='12' fill='%2320252e'/><path fill='%23f29233' d='M10 50V28l14-9v9l14-9v9h4V11h10v39z'/><path fill='%2320252e' d='M17 36h6v7h-6zM29 36h6v7h-6zM41 36h6v7h-6z'/></svg>">
+</head>
+<body>
+<header>
+  <select id="projects" aria-label="Usine ouverte"></select>
+  <input id="name" aria-label="Nom de l'usine" spellcheck="false">
+  <button id="new" title="Créer une nouvelle usine">Nouvelle</button>
+  <button id="delete-project" title="Supprimer cette usine">Supprimer</button>
+  <span class="sep"></span>
+  <button id="site-open" title="Taille du terrain, nombre et hauteur des étages">Réglages de l'usine</button>
+  <button id="line-add" title="Ajouter une ligne de production dans l'usine">Ajouter une ligne</button>
+  <button id="gen-open" title="Créer une ligne isolée, hors de l'usine. Elle ne pourra pas être modifiée ensuite, sauf à la main">Ligne libre</button>
+  <span class="sep"></span>
+  <button id="undo" title="Annuler (Ctrl+Z)" aria-label="Annuler">↶</button>
+  <button id="redo" title="Rétablir (Ctrl+Y)" aria-label="Rétablir">↷</button>
+  <span class="sep"></span>
+  <div class="seg" role="group" aria-label="Vue"><button id="v2" title="Vue de dessus (touche 1)">2D</button><button id="v3" title="Vue en perspective (touche 2)">3D</button></div>
+  <button id="fit" title="Cadrer la sélection ou l'usine (F)">Cadrer</button>
+  <span class="sep"></span>
+  <div class="field" title="Hauteur à laquelle les éléments sont posés (Page préc. / Page suiv., Maj = 1 m)">Niveau
+    <button id="lvl-down" aria-label="Descendre de 4 m">−</button><input id="level" type="number" step="1" aria-label="Niveau en mètres"> m<button id="lvl-up" aria-label="Monter de 4 m">+</button></div>
+  <label class="field" title="Masque tout ce qui est posé plus haut que le niveau courant"><input type="checkbox" id="hide-above"> Masquer au-dessus</label>
+  <label class="field">Grille <select id="grid"><option value="0.5">0,5 m</option><option value="1">1 m</option><option value="2">2 m</option><option value="4">4 m</option><option value="8">8 m</option></select></label>
+  <label class="field" title="Affiche le débit réel sur chaque convoyeur et chaque tuyau"><input type="checkbox" id="show-flow" checked> Débits</label>
+  <label class="field" id="textures-field" title="Affiche les modèles et les textures du jeu. Décocher pour le mode schéma"><input type="checkbox" id="show-textures" checked> Textures du jeu</label>
+  <span class="grow"></span>
+  <button id="bp-open" title="Enregistrer une zone de l'usine comme blueprint, dans les fichiers du jeu">Blueprint</button>
+  <button id="png" title="Enregistrer la vue courante en image">Image</button>
+  <button id="import">Importer</button>
+  <button id="export">Exporter</button>
+  <a id="offline" class="button" title="Télécharger l'outil : un seul fichier, à ouvrir dans un navigateur, même sans connexion" hidden>Télécharger</a>
+  <span id="version" title="Version du planificateur"></span>
+  <input type="file" id="file" accept=".json,application/json" hidden>
+</header>
+<main>
+  <nav aria-label="Catalogue"><input id="search" type="search" placeholder="Rechercher un élément" aria-label="Rechercher un élément"><div id="palette"></div></nav>
+  <section id="stage">
+    <canvas id="canvas"></canvas>
+    <div id="marquee" hidden></div>
+    <div id="empty" hidden><h2>Usine vide</h2><p>Créez une usine avec son terrain et ses étages, puis ajoutez-y des lignes de production. Vous pouvez aussi poser les éléments du catalogue un par un.</p><button id="site-empty" class="on">Créer une usine</button> <button id="gen-empty">Ligne libre</button> <button id="example">Charger un exemple</button></div>
+    <div id="toast" role="status" hidden></div>
+    <div id="hint"></div><div id="coords"></div>
+  </section>
+  <aside><div id="inspector"></div><div id="factory"></div><div id="summary"></div><div id="problems"></div><div id="balance"></div></aside>
+</main>
+<dialog id="taken" aria-labelledby="taken-title">
+  <h2 id="taken-title">Ouvert dans une autre fenêtre</h2>
+  <p>Vos modifications sont enregistrées. Continuez dans l'autre fenêtre, ou reprenez ici.</p>
+  <button id="take">Reprendre ici</button>
+</dialog>
+<dialog id="gen" aria-labelledby="gen-title">
+  <form method="dialog">
+    <h2 id="gen-title">Ligne libre, hors de l'usine</h2>
+    <div class="gen-top">
+      <label class="wide">Produit<select id="gen-good"></select></label>
+      <label>Quantité par minute<input id="gen-rate" type="number" min="0.01" step="any"></label>
+      <label title="L'outil n'utilisera jamais un convoyeur plus rapide">Convoyeur max.<select id="gen-belt"></select></label>
+      <label title="L'outil n'utilisera jamais un tuyau plus rapide">Tuyau max.<select id="gen-pipe"></select></label>
+    </div>
+    <label class="gen-opt" title="Chaque objet n'est fabriqué ou importé qu'à un seul endroit, puis réparti ; les machines sont rapprochées et les longues rangées pliées en deux"><input type="checkbox" id="gen-compact"> Optimiser la place et les convoyeurs d'entrée et de sortie</label>
+    <label class="gen-opt" title="Tirés des électrolimaces. Chaque éclat ajoute 50 % à la cadence maximale : moins de machines, mais plus d'électricité">Éclats de charge, au plus par machine <select id="gen-boost"><option value="0">Aucun</option><option value="1">1 (jusqu'à 150 %)</option><option value="2">2 (jusqu'à 200 %)</option><option value="3">3 (jusqu'à 250 %)</option></select></label>
+    <div id="gen-steps"></div>
+    <div class="gen-end"><label><input type="checkbox" id="gen-floor" checked> Poser aussi les fondations</label><span class="grow"></span><button type="button" id="gen-cancel">Annuler</button><button type="submit" id="gen-go" class="on">Générer</button></div>
+  </form>
+</dialog>
+<dialog id="plant" aria-labelledby="plant-title">
+  <form method="dialog">
+    <h2 id="plant-title">Réglages de l'usine</h2>
+    <div class="gen-top">
+      <label>Largeur, en fondations <span id="plant-w-m"></span><input id="plant-w" type="number" min="1" max="200" step="1"></label>
+      <label>Longueur, en fondations <span id="plant-l-m"></span><input id="plant-l" type="number" min="1" max="200" step="1"></label>
+      <label>Nombre d'étages<input id="plant-floors" type="number" min="1" max="20" step="1"></label>
+      <label title="Du sol d'un étage au sol du suivant">Hauteur d'un étage, en mètres<input id="plant-height" type="number" min="8" max="100" step="1"></label>
+      <label title="Vide : comme les autres étages. Utile pour un rez-de-chaussée de stockage, moins haut">Hauteur du rez-de-chaussée, en mètres<input id="plant-ground" type="number" min="8" max="100" step="1" placeholder="comme les étages"></label>
+    </div>
+    <p class="note">Rez-de-chaussée compris. Un mur fait 4 m de haut. 20 m suffisent pour les fonderies, constructeurs, assembleuses et façonneuses, liaisons comprises ; une raffinerie demande 40 m. Le dernier étage n'a pas de plafond.</p>
+    <label class="gen-opt">Fondations <select id="plant-slab"><option value="used">Sous les lignes de production</option><option value="full">Sur tout le terrain</option><option value="">Aucune</option></select></label>
+    <label class="gen-opt" title="Quand l'intérieur est encombré, un convoyeur sort par un trou mural, monte ou descend le long de la façade, puis rentre à l'étage voulu"><input type="checkbox" id="plant-outside"> Les liaisons peuvent passer par l'extérieur des murs, si l'intérieur est encombré</label>
+    <p class="warn" id="plant-error" aria-live="polite"></p>
+    <div class="gen-end"><span class="grow"></span><button type="button" id="plant-cancel">Annuler</button><button type="submit" id="plant-go" class="on">Appliquer</button></div>
+  </form>
+</dialog>
+<dialog id="stock" aria-labelledby="stock-title">
+  <form method="dialog">
+    <h2 id="stock-title">Stocks du rez-de-chaussée</h2>
+    <h3>Ce qui arrive dans l'usine</h3>
+    <p class="note">Indiquez ce que vous recevez par minute. Les lignes de production se servent dans ces conteneurs, et leur production s'adapte à ce qui est disponible.</p>
+    <div id="stock-in"></div>
+    <div class="acts"><button type="button" id="stock-add-in">Ajouter un arrivage</button><button type="button" id="stock-needs" title="Un arrivage pour chaque ressource que les lignes font encore venir de l'extérieur">Ajouter ce qui manque aux lignes</button></div>
+    <h3>Ce que l'usine produit</h3>
+    <label class="gen-opt"><input type="checkbox" id="stock-collect"> Ramener au rez-de-chaussée tout ce que les lignes produisent, sous-produits compris</label>
+    <p class="note" id="stock-out-note"></p>
+    <div id="stock-out"></div>
+    <div class="acts"><button type="button" id="stock-add-out">Ajouter un stock de produit</button></div>
+    <p class="warn" id="stock-error" aria-live="polite"></p>
+    <div class="gen-end"><span class="grow"></span><button type="button" id="stock-cancel">Annuler</button><button type="submit" id="stock-go" class="on">Appliquer</button></div>
+  </form>
+</dialog>
+<dialog id="bp-size" aria-labelledby="bp-size-title">
+  <form method="dialog">
+    <h2 id="bp-size-title">Créer un blueprint</h2>
+    <p class="note">Choisissez le concepteur de plans dont vous disposez dans le jeu, puis placez son cadre sur la zone à enregistrer. Les fondations ne sont pas enregistrées.</p>
+    <div class="bp-sizes" id="bp-sizes"></div>
+    <div class="gen-end"><span class="grow"></span><button value="">Annuler</button></div>
+  </form>
+</dialog>
+<dialog id="bp" aria-labelledby="bp-title">
+  <form method="dialog">
+    <h2 id="bp-title">Enregistrer le blueprint</h2>
+    <div class="gen-top">
+      <label class="wide">Nom<input id="bp-name" maxlength="60" spellcheck="false" autocomplete="off"></label>
+      <label id="bp-session-field">Partie<select id="bp-session"></select></label>
+    </div>
+    <div id="bp-info"></div>
+    <p class="note" id="bp-where"></p>
+    <label class="gen-opt" id="bp-replace-field" hidden><input type="checkbox" id="bp-replace"> Remplacer le blueprint qui porte déjà ce nom</label>
+    <p class="warn" id="bp-error" aria-live="polite"></p>
+    <div class="gen-end"><span class="grow"></span><button type="button" id="bp-cancel">Replacer le cadre</button><button type="submit" id="bp-go" class="on">Enregistrer</button></div>
+  </form>
+</dialog>
+<dialog id="busy" aria-label="Calcul en cours"><p>Mise à jour de l'usine… Échap pour annuler.</p></dialog>
+<dialog id="site" aria-labelledby="site-title">
+  <form method="dialog">
+    <h2 id="site-title">Ligne de production</h2>
+    <div class="gen-top">
+      <label class="wide">Nom<input id="site-name" maxlength="40" spellcheck="false"></label>
+      <label>Étage<select id="site-floor"></select></label>
+      <label title="L'outil n'utilisera jamais un convoyeur plus rapide">Convoyeur max.<select id="site-belt"></select></label>
+      <label title="L'outil n'utilisera jamais un tuyau plus rapide">Tuyau max.<select id="site-pipe"></select></label>
+    </div>
+    <h3>Productions voulues</h3>
+    <div id="site-goods"></div>
+    <div><button type="button" id="site-add">Ajouter un produit</button></div>
+    <div id="site-parts"></div>
+    <h3>Entrées et sorties</h3>
+    <div class="site-good"><label>Les ressources arrivent par <select id="site-enter"><option value="">Conteneur</option><option value="wall">Mur</option><option value="floor">Sol</option></select></label>
+      <label>Les produits partent par <select id="site-leave"><option value="">Conteneur</option><option value="wall">Mur</option><option value="floor">Sol</option></select></label></div>
+    <p class="note">Mur ou sol : un simple passage remplace le conteneur et prend beaucoup moins de place. Les passages muraux sont au bord du terrain ; les passages de sol supposent un étage en dessous.</p>
+    <h3>Emplacement</h3>
+    <label><input type="checkbox" id="site-auto"> Trouver la place automatiquement</label>
+    <div class="site-good" id="site-zone"><span class="note">En fondations, depuis le coin haut gauche du terrain :</span><label>à droite <input id="zone-x" type="number" min="0" step="1"></label><label>vers le bas <input id="zone-z" type="number" min="0" step="1"></label><label>largeur <input id="zone-w" type="number" min="1" step="1"></label><label>longueur <input id="zone-l" type="number" min="1" step="1"></label></div>
+    <h3>Si les ressources ou la place manquent</h3>
+    <label><input type="checkbox" id="site-shrink"> Réduire la production à ce qui est possible</label>
+    <label class="site-line">Répartition <select id="site-priority"><option value="">Équitable entre les produits</option><option value="1">Les premiers de la liste d'abord</option></select></label>
+    <h3>Éclats de charge (électrolimaces)</h3>
+    <div class="site-good"><label>Utilisation <select id="site-shards"><option value="">Aucun</option><option value="auto">Seulement si la place manque</option><option value="max">Partout où ils font gagner de la place</option></select></label>
+      <label id="site-shard-field">Éclats disponibles <input id="site-shard-max" type="number" min="0" step="1" placeholder="illimité"></label></div>
+    <p class="note">Chaque éclat ajoute 50 % à la cadence d'une machine, trois au plus. Moins de machines, mais plus d'électricité. La consommation de ressources ne change pas.</p>
+    <h3>Résultat</h3>
+    <div id="site-result" aria-live="polite"></div>
+    <p class="note" id="site-replace" hidden>Seule cette ligne est refaite, avec les retouches faites dessus à la main. Ctrl+Z annule.</p>
+    <div class="gen-end"><span class="grow"></span><button type="button" id="site-cancel">Annuler</button><button type="submit" id="site-go" class="on">Ajouter la ligne</button></div>
+  </form>
+</dialog>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>
