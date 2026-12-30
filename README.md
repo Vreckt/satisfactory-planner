@@ -31,7 +31,7 @@ Les usines du navigateur et celles du raccourci sont séparées : « Exporter »
 
 Absentes de la version publique, qui s'affiche en mode schéma. Une fois `src/game-assets.bin` généré depuis votre propre jeu, `npm run build` les intègre.
 
-La case « Textures du jeu » du menu « Affichage » affiche les modèles et textures du jeu ; décochée, elle revient au schéma. Le choix est mémorisé.
+Le bouton « Textures du jeu » de la barre du haut, repris dans le menu du clic droit, passe des modèles et textures du jeu au schéma et inversement. Le choix est mémorisé. La version en ligne n'a pas ces textures : le bouton l'indique.
 `python -I tools/gen-textures.py <dossier du jeu>` les relit dans le jeu installé et régénère `src/game-assets.bin`, à relancer après une mise à jour du jeu si besoin. Ces fichiers appartiennent à Coffee Stain Studios : usage personnel, ne pas les diffuser.
 
 ## Blueprints

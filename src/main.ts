@@ -654,6 +654,7 @@ function selectionEntries(): Entry[][] {
       ...(same ? [{ text: 'Sélectionner tous les identiques', run: () => { for (const o of [...Object.values(plan.items), ...Object.values(plan.lines)]) if (o.t === all[0].t && shown(o.id)) selection.add(o.id); refresh(); } }] : []),
       ...(tight.length ? [{ text: 'Adapter au débit', run: () => adaptLines(tight) }] : []),
       { text: 'Recentrer dessus', key: 'F', run: () => fit(selection) },
+      textureEntry(),
     ],
     owner ? [
       { text: 'Modifier la ligne de production', run: () => openLine(owner) },
@@ -680,6 +681,7 @@ function groundEntries(at: THREE.Vector3 | null, slab: string | null): Entry[][]
     [
       { text: "Recentrer sur toute l'usine", key: 'F', run: () => fit() },
       mode === 2 ? { text: 'Passer en 3D', key: '2', run: () => { setMode(3); hint(); } } : { text: 'Passer en 2D', key: '1', run: () => { setMode(2); hint(); } },
+      textureEntry(),
     ],
   ];
 }
@@ -974,19 +976,24 @@ $('hide-above').addEventListener('change', () => { hideAbove = $<HTMLInputElemen
 $('show-flow').addEventListener('change', () => { showFlow = $<HTMLInputElement>('show-flow').checked; $('show-flow').blur(); sync(); });
 /** Modèles et textures du jeu, ou volumes schématiques. Le choix est retenu d'une ouverture à l'autre. */
 const SCHEMA = 'sfp:schema';
-async function showTextures() {
-  const box = $<HTMLInputElement>('show-textures');
+let wanted = false; // choix demandé ; `textured` ne suit qu'une fois les textures chargées
+async function showTextures(yes: boolean) {
+  const mark = () => { $('textures').classList.toggle('on', wanted); $('textures').setAttribute('aria-pressed', String(wanted)); };
+  wanted = yes; mark();
   try {
-    const assets = box.checked ? await loadAssets() : null;
-    if (box.checked !== !!assets) return; // case changée pendant le chargement
+    const assets = yes ? await loadAssets() : null;
+    if (wanted !== yes) return; // choix changé pendant le chargement
     setAssets(assets); textured = !!assets; sync();
-  } catch (e) { console.error(e); box.checked = false; toast('Les textures du jeu sont illisibles : affichage en mode schéma.'); }
+  } catch (e) { console.error(e); wanted = false; mark(); toast('Les textures du jeu sont illisibles : affichage en mode schéma.'); }
 }
-$('show-textures').addEventListener('change', () => {
-  $('show-textures').blur();
-  try { localStorage.setItem(SCHEMA, $<HTMLInputElement>('show-textures').checked ? '' : '1'); } catch { /* sans gravité */ }
-  void showTextures();
-});
+/** Passe des textures au schéma et inversement. La version publique n'a pas les textures : elle le dit. */
+function switchTextures() {
+  if (!hasAssets) { toast("Les textures du jeu ne sont pas dans cette version : elles ne peuvent pas être diffusées en ligne. Ouvrez le planificateur installé sur votre ordinateur."); return; }
+  try { localStorage.setItem(SCHEMA, wanted ? '1' : ''); } catch { /* sans gravité */ }
+  void showTextures(!wanted);
+}
+const textureEntry = (): Entry => ({ text: wanted ? 'Afficher en schéma' : 'Afficher les textures du jeu', run: switchTextures });
+on('textures', switchTextures);
 $('grid').addEventListener('change', () => { grid = Number($<HTMLSelectElement>('grid').value); $('grid').blur(); });
 $('search').addEventListener('input', buildPalette);
 $('name').addEventListener('change', () => { plan.name = $<HTMLInputElement>('name').value.trim() || 'Mon usine'; commit(); });
@@ -1850,9 +1857,8 @@ $<HTMLSelectElement>('grid').value = '1';
 resize(); setMode(2); setLevel(0);
 const last = localStorage.getItem(CURRENT) ?? '';
 open(last || M.uid(), (last && loadStored(last)) || M.emptyPlan());
-$<HTMLInputElement>('show-textures').checked = hasAssets && !localStorage.getItem(SCHEMA);
-$('textures-field').hidden = !hasAssets;
-void showTextures();
+$('textures').title = hasAssets ? 'Affiche les modèles et textures du jeu, ou des volumes simples' : 'Absentes de la version en ligne';
+void showTextures(hasAssets && !localStorage.getItem(SCHEMA));
 
 /* Une seule fenêtre active : la dernière ouverte. Deux fenêtres écraseraient mutuellement leurs sauvegardes. */
 const OWNER = 'sfp:owner', me = M.uid();

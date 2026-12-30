@@ -17,7 +17,7 @@ L'utilisateur parle français : répondre en français. Interface, commentaires 
 
 - Dépôt **public** `Vreckt/satisfactory-planner`, site https://vreckt.github.io/satisfactory-planner/. `.github/workflows/publier.yml` : un envoi sur `main` met le site à jour, une étiquette `vX.Y.Z` publie le fichier à télécharger.
 - La version vient de `package.json` (`__APP_VERSION__`, affichée dans la barre du haut).
-- **Ne jamais publier `src/game-assets.bin`, ni un `dist/index.html` construit ici** : ils contiennent des modèles et textures de Coffee Stain Studios. Le fichier est ignoré par git ; sans lui, `hasAssets` est faux et la case « Textures du jeu » est masquée. Le fichier à télécharger est construit par GitHub, jamais en local.
+- **Ne jamais publier `src/game-assets.bin`, ni un `dist/index.html` construit ici** : ils contiennent des modèles et textures de Coffee Stain Studios. Le fichier est ignoré par git ; sans lui, `hasAssets` est faux et le bouton « Textures du jeu » explique pourquoi elles manquent (ne pas le masquer). Le fichier à télécharger est construit par GitHub, jamais en local.
 - Validations faites avec l'adresse anonyme de GitHub (réglage git local au dépôt).
 
 ## Architecture
@@ -42,7 +42,7 @@ TypeScript strict, three.js, Vite. Aucun framework d'interface. Imports avec l'e
 | `src/standard.ts` | Usine standard : tailles d'un produit (`sizesOf`), puis usine complète dans un plan neuf (`standardPlan`) |
 | `src/factory.worker.ts` | Lance `rebuild` ou `standardPlan` en tâche de fond (`answerJob`) |
 | `src/builder.ts` | Outils communs aux deux implantations |
-| `src/view.ts` | Volumes 3D et étiquettes ; modèles du jeu si « Textures du jeu » est coché, sinon schéma |
+| `src/view.ts` | Volumes 3D et étiquettes ; modèles du jeu si « Textures du jeu » est actif, sinon schéma |
 | `src/assets.ts` | Lecture de `game-assets.bin` : modèles, textures, matériaux |
 | `src/game-assets.bin` | **Généré** par `tools/gen-textures.py` (6 Mo, intégré à `dist/index.html`) |
 | `src/blueprint.ts` | Zone du plan vers fichiers de blueprint du jeu (`zoneOf`, `makeBlueprint`, `packBlueprint`) |

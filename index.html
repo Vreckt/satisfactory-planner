@@ -18,6 +18,7 @@
   <div class="seg" role="group" aria-label="Historique"><button id="undo" title="Annuler (Ctrl+Z)" aria-label="Annuler"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3 2.5 6.5 6 10M3 6.5h6.5a3.5 3.5 0 0 1 0 7H6"/></svg></button><button id="redo" title="Rétablir (Ctrl+Y)" aria-label="Rétablir"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m10 3 3.5 3.5L10 10M13 6.5H6.5a3.5 3.5 0 0 0 0 7H10"/></svg></button></div>
   <span class="grow"></span>
   <div class="seg" role="group" aria-label="Vue"><button id="v2" title="Vue de dessus (touche 1)">2D</button><button id="v3" title="Vue en perspective (touche 2)">3D</button></div>
+  <button id="textures" aria-pressed="false">Textures du jeu</button>
   <button id="fit" title="Centrer la vue sur la sélection, ou sur toute l'usine (F)">Recentrer</button>
   <div class="field" title="Hauteur à laquelle les nouveaux éléments sont posés (Page préc. / Page suiv. : 4 m, avec Maj : 1 m)">Niveau de pose
     <div class="seg"><button id="lvl-down" aria-label="Descendre de 4 m">−</button><input id="level" type="number" step="1" aria-label="Niveau de pose, en mètres"><button id="lvl-up" aria-label="Monter de 4 m">+</button></div>m</div>
@@ -45,7 +46,6 @@
   <div class="menu" id="menu-display" popover>
     <label><input type="checkbox" id="show-flow" checked><span>Débits<small>Quantité par minute sur chaque convoyeur et tuyau</small></span></label>
     <label><input type="checkbox" id="hide-above"><span>Masquer au-dessus<small>Cache ce qui est plus haut que le niveau de pose</small></span></label>
-    <label id="textures-field"><input type="checkbox" id="show-textures" checked><span>Textures du jeu<small>Décocher pour des volumes simples</small></span></label>
     <hr>
     <label><span>Pas de la grille<small>Les éléments posés s'alignent dessus</small></span><select id="grid"><option value="0.5">0,5 m</option><option value="1">1 m</option><option value="2">2 m</option><option value="4">4 m</option><option value="8">8 m</option></select></label>
   </div>
