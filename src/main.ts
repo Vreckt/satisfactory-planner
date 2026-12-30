@@ -587,7 +587,7 @@ function setLevel(v: number) {
 }
 
 addEventListener('keydown', (e) => {
-  if (document.querySelector('dialog[open]')) return;
+  if (document.querySelector('dialog[open], .menu:popover-open')) return;
   if ((e.target as HTMLElement).matches('input:not([type=checkbox]), select')) { if (e.key === 'Escape' || e.key === 'Enter') (e.target as HTMLElement).blur(); return; }
   const k = e.key.toLowerCase(), ctrl = e.ctrlKey || e.metaKey;
   const run = (f: () => void) => { e.preventDefault(); f(); };
@@ -648,7 +648,7 @@ function panels() {
   $<HTMLButtonElement>('undo').disabled = !undoStack.length; $<HTMLButtonElement>('redo').disabled = !redoStack.length;
   $<HTMLInputElement>('name').value = plan.name;
   index[projectId] = plan.name;
-  $('projects').innerHTML = Object.entries(index).map(([id, n]) => `<option value="${id}" ${id === projectId ? 'selected' : ''}>${esc(n)}</option>`).join('');
+  $('projects').innerHTML = Object.entries(index).map(([id, n]) => `<button data-id="${id}"${id === projectId ? ' aria-current="true"' : ''}>${esc(n)}</button>`).join('');
   const items = Object.values(plan.items), lines = Object.values(plan.lines);
   $('empty').hidden = items.length + lines.length > 0 || !!plan.factory;
   inspector(); factoryPanel();
@@ -817,12 +817,24 @@ $('inspector').addEventListener('click', (e) => {
 /* ================= Barre d'outils ================= */
 
 const on = (id: string, f: () => void) => $(id).addEventListener('click', () => { $(id).blur(); f(); });
+/* Menus : placés sous leur bouton, fermés dès qu'une action est choisie. Les cases à cocher les laissent ouverts. */
+for (const menu of document.querySelectorAll<HTMLElement>('.menu')) {
+  const opener = document.querySelector<HTMLElement>(`[popovertarget="${menu.id}"]`)!;
+  const place = () => {
+    const r = opener.getBoundingClientRect();
+    menu.style.top = `${r.bottom + 4}px`;
+    menu.style.left = `${Math.max(8, Math.min(r.left, document.documentElement.clientWidth - menu.offsetWidth - 8))}px`;
+  };
+  menu.addEventListener('toggle', (e) => { if ((e as ToggleEvent).newState === 'open') place(); });
+  addEventListener('resize', () => { if (menu.matches(':popover-open')) place(); });
+  menu.addEventListener('click', (e) => { if ((e.target as HTMLElement).closest('button, a')) { menu.hidePopover(); opener.blur(); } });
+}
 on('undo', () => travel(undoStack, redoStack)); on('redo', () => travel(redoStack, undoStack));
 on('v2', () => { setMode(2); hint(); }); on('v3', () => { setMode(3); hint(); });
 on('fit', () => fit(selection));
 on('lvl-up', () => { setLevel(level + 4); panels(); }); on('lvl-down', () => { setLevel(level - 4); panels(); });
 $('level').addEventListener('change', () => { setLevel($<HTMLInputElement>('level').valueAsNumber); panels(); });
-$('hide-above').addEventListener('change', () => { hideAbove = $<HTMLInputElement>('hide-above').checked; $('hide-above').blur(); sync(); });
+$('hide-above').addEventListener('change', () => { hideAbove = $<HTMLInputElement>('hide-above').checked; $('hide-above').blur(); $('display').classList.toggle('active', hideAbove); sync(); });
 $('show-flow').addEventListener('change', () => { showFlow = $<HTMLInputElement>('show-flow').checked; $('show-flow').blur(); sync(); });
 /** Modèles et textures du jeu, ou volumes schématiques. Le choix est retenu d'une ouverture à l'autre. */
 const SCHEMA = 'sfp:schema';
@@ -842,8 +854,10 @@ $('show-textures').addEventListener('change', () => {
 $('grid').addEventListener('change', () => { grid = Number($<HTMLSelectElement>('grid').value); $('grid').blur(); });
 $('search').addEventListener('input', buildPalette);
 $('name').addEventListener('change', () => { plan.name = $<HTMLInputElement>('name').value.trim() || 'Mon usine'; commit(); });
-$('projects').addEventListener('change', () => {
-  const id = $<HTMLSelectElement>('projects').value, p = loadStored(id);
+$('projects').addEventListener('click', (e) => {
+  const id = (e.target as HTMLElement).closest('button')?.dataset.id;
+  if (!id || id === projectId) return;
+  const p = loadStored(id);
   if (p) open(id, p); else { toast('Cette usine est illisible.'); panels(); }
 });
 on('new', () => open(M.uid(), M.emptyPlan(`Usine ${Object.keys(index).length + 1}`)));

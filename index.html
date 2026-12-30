@@ -8,35 +8,50 @@
 </head>
 <body>
 <header>
-  <select id="projects" aria-label="Usine ouverte"></select>
-  <input id="name" aria-label="Nom de l'usine" spellcheck="false">
-  <button id="new" title="Créer une nouvelle usine">Nouvelle</button>
-  <button id="delete-project" title="Supprimer cette usine">Supprimer</button>
+  <button class="drop" popovertarget="menu-plants">Mes usines</button>
+  <input id="name" title="Nom de l'usine ouverte : cliquer pour le changer" aria-label="Nom de l'usine" spellcheck="false">
   <span class="sep"></span>
+  <button class="drop main" popovertarget="menu-add">Ajouter</button>
   <button id="site-open" title="Taille du terrain, nombre et hauteur des étages">Réglages de l'usine</button>
-  <button id="line-add" title="Ajouter une ligne de production dans l'usine">Ajouter une ligne</button>
-  <button id="gen-open" title="Créer une ligne isolée, hors de l'usine. Elle ne pourra pas être modifiée ensuite, sauf à la main">Ligne libre</button>
   <span class="sep"></span>
-  <button id="undo" title="Annuler (Ctrl+Z)" aria-label="Annuler">↶</button>
-  <button id="redo" title="Rétablir (Ctrl+Y)" aria-label="Rétablir">↷</button>
-  <span class="sep"></span>
-  <div class="seg" role="group" aria-label="Vue"><button id="v2" title="Vue de dessus (touche 1)">2D</button><button id="v3" title="Vue en perspective (touche 2)">3D</button></div>
-  <button id="fit" title="Cadrer la sélection ou l'usine (F)">Cadrer</button>
-  <span class="sep"></span>
-  <div class="field" title="Hauteur à laquelle les éléments sont posés (Page préc. / Page suiv., Maj = 1 m)">Niveau
-    <button id="lvl-down" aria-label="Descendre de 4 m">−</button><input id="level" type="number" step="1" aria-label="Niveau en mètres"> m<button id="lvl-up" aria-label="Monter de 4 m">+</button></div>
-  <label class="field" title="Masque tout ce qui est posé plus haut que le niveau courant"><input type="checkbox" id="hide-above"> Masquer au-dessus</label>
-  <label class="field">Grille <select id="grid"><option value="0.5">0,5 m</option><option value="1">1 m</option><option value="2">2 m</option><option value="4">4 m</option><option value="8">8 m</option></select></label>
-  <label class="field" title="Affiche le débit réel sur chaque convoyeur et chaque tuyau"><input type="checkbox" id="show-flow" checked> Débits</label>
-  <label class="field" id="textures-field" title="Affiche les modèles et les textures du jeu. Décocher pour le mode schéma"><input type="checkbox" id="show-textures" checked> Textures du jeu</label>
+  <div class="seg" role="group" aria-label="Historique"><button id="undo" title="Annuler (Ctrl+Z)" aria-label="Annuler"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3 2.5 6.5 6 10M3 6.5h6.5a3.5 3.5 0 0 1 0 7H6"/></svg></button><button id="redo" title="Rétablir (Ctrl+Y)" aria-label="Rétablir"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m10 3 3.5 3.5L10 10M13 6.5H6.5a3.5 3.5 0 0 0 0 7H10"/></svg></button></div>
   <span class="grow"></span>
-  <button id="bp-open" title="Enregistrer une zone de l'usine comme blueprint, dans les fichiers du jeu">Blueprint</button>
-  <button id="png" title="Enregistrer la vue courante en image">Image</button>
-  <button id="import">Importer</button>
-  <button id="export">Exporter</button>
-  <a id="offline" class="button" title="Télécharger l'outil : un seul fichier, à ouvrir dans un navigateur, même sans connexion" hidden>Télécharger</a>
+  <div class="seg" role="group" aria-label="Vue"><button id="v2" title="Vue de dessus (touche 1)">2D</button><button id="v3" title="Vue en perspective (touche 2)">3D</button></div>
+  <button id="fit" title="Centrer la vue sur la sélection, ou sur toute l'usine (F)">Recentrer</button>
+  <div class="field" title="Hauteur à laquelle les nouveaux éléments sont posés (Page préc. / Page suiv. : 4 m, avec Maj : 1 m)">Niveau de pose
+    <div class="seg"><button id="lvl-down" aria-label="Descendre de 4 m">−</button><input id="level" type="number" step="1" aria-label="Niveau de pose, en mètres"><button id="lvl-up" aria-label="Monter de 4 m">+</button></div>m</div>
+  <button class="drop" id="display" popovertarget="menu-display">Affichage</button>
+  <span class="sep"></span>
+  <button class="drop" popovertarget="menu-export">Exporter</button>
   <span id="version" title="Version du planificateur"></span>
   <input type="file" id="file" accept=".json,application/json" hidden>
+
+  <div class="menu" id="menu-plants" popover>
+    <h3>Ouvrir une usine</h3>
+    <div id="projects"></div>
+    <hr>
+    <button id="new">Nouvelle usine</button>
+    <button id="import">Importer un fichier<small>Ouvre une usine exportée depuis ce planificateur</small></button>
+    <hr>
+    <button id="delete-project" class="danger">Supprimer l'usine ouverte</button>
+  </div>
+  <div class="menu" id="menu-add" popover>
+    <button id="line-add">Ligne de production<small>Placée dans l'usine et reliée aux autres lignes. Reste modifiable.</small></button>
+    <button id="gen-open">Ligne libre<small>Posée à côté, hors de l'usine. Se retouche seulement à la main.</small></button>
+  </div>
+  <div class="menu" id="menu-display" popover>
+    <label><input type="checkbox" id="show-flow" checked><span>Débits<small>Quantité par minute sur chaque convoyeur et tuyau</small></span></label>
+    <label><input type="checkbox" id="hide-above"><span>Masquer au-dessus<small>Cache ce qui est plus haut que le niveau de pose</small></span></label>
+    <label id="textures-field"><input type="checkbox" id="show-textures" checked><span>Textures du jeu<small>Décocher pour des volumes simples</small></span></label>
+    <hr>
+    <label><span>Pas de la grille<small>Les éléments posés s'alignent dessus</small></span><select id="grid"><option value="0.5">0,5 m</option><option value="1">1 m</option><option value="2">2 m</option><option value="4">4 m</option><option value="8">8 m</option></select></label>
+  </div>
+  <div class="menu" id="menu-export" popover>
+    <button id="bp-open">Blueprint du jeu<small>Une zone de l'usine, à construire dans Satisfactory</small></button>
+    <button id="png">Image<small>La vue actuelle, en PNG</small></button>
+    <button id="export">Fichier de l'usine<small>Copie de sauvegarde, à rouvrir par «&nbsp;Mes usines&nbsp;»</small></button>
+    <a id="offline" hidden>Télécharger le planificateur<small>L'outil lui-même, en un seul fichier, utilisable sans connexion</small></a>
+  </div>
 </header>
 <main>
   <nav aria-label="Catalogue"><input id="search" type="search" placeholder="Rechercher un élément" aria-label="Rechercher un élément"><div id="palette"></div></nav>

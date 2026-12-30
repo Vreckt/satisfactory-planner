@@ -97,7 +97,7 @@ Tout sauf `view.ts`, `assets.ts` et `main.ts` est sans rendu ni DOM, donc testab
 
 ## Blueprints du jeu (`blueprint.ts`, `desktop/pont.mjs`)
 
-- Bouton « Blueprint » : choix Mk.1 (32 m) ou Mk.2 (40 m), outil `frame`, puis enregistrement dans `%LOCALAPPDATA%\FactoryGame\Saved\SaveGames\blueprints\<partie>` (`.sbp` et `.sbpcfg`). Seul ce qui est affiché et tient en entier dans le cadre est pris ; fondations ignorées.
+- Menu « Exporter », « Blueprint du jeu » : choix Mk.1 (32 m) ou Mk.2 (40 m), outil `frame`, puis enregistrement dans `%LOCALAPPDATA%\FactoryGame\Saved\SaveGames\blueprints\<partie>` (`.sbp` et `.sbpcfg`). Seul ce qui est affiché et tient en entier dans le cadre est pris ; fondations ignorées.
 - Une page ne peut pas écrire dans AppData : le raccourci lance `node pont.mjs ouvrir`, qui sert `127.0.0.1` sur un port et avec un jeton au hasard, passés à la page par `#pont=port.jeton`. Il s'arrête 60 s après la fermeture de la fenêtre (`/vie`). La page reste sur `file://` : les usines sont dans ce stockage. Sans assistant (`lancer.bat`), la page télécharge les deux fichiers.
 - Essais : `SFP_BLUEPRINTS=<dossier> node desktop/pont.mjs` affiche le `#pont=…` à ajouter à l'adresse. Ne jamais essayer dans le vrai dossier.
 - Format relevé sur des blueprints et sauvegardes 1.2.6 (version 60). `VERSIONS`, `BUILD` et `SAVE` sont repris tels quels d'un vrai fichier. Après une mise à jour du jeu : `python -I tools/gen-blueprint.py "D:/SteamLibrary/steamapps/common/Satisfactory"`.

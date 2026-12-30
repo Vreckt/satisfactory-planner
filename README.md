@@ -3,9 +3,9 @@
 Outil gratuit pour dessiner une usine Satisfactory à l'échelle, en 2D et en 3D : bâtiments, convoyeurs, tuyaux, étages, calcul des débits, génération de lignes de production, export en blueprint.
 
 - **En ligne** : https://vreckt.github.io/satisfactory-planner/
-- **Hors ligne** : bouton « Télécharger » du site, ou fichier `.html` de la [dernière version](https://github.com/Vreckt/satisfactory-planner/releases/latest). Un seul fichier, à ouvrir dans un navigateur récent, sans installation.
+- **Hors ligne** : menu « Exporter », puis « Télécharger le planificateur », sur le site, ou fichier `.html` de la [dernière version](https://github.com/Vreckt/satisfactory-planner/releases/latest). Un seul fichier, à ouvrir dans un navigateur récent, sans installation.
 
-Les usines restent dans votre navigateur, rien n'est envoyé. Celles du site et celles du fichier téléchargé sont séparées : « Exporter » puis « Importer » les transfère. Pensez à exporter une copie : effacer les données du navigateur efface aussi les usines.
+Les usines restent dans votre navigateur, rien n'est envoyé. Celles du site et celles du fichier téléchargé sont séparées : « Exporter », « Fichier de l'usine », puis « Mes usines », « Importer un fichier » les transfère. Pensez à exporter une copie : effacer les données du navigateur efface aussi les usines.
 
 Projet de fan, sans lien avec Coffee Stain Studios. Satisfactory et ses noms appartiennent à Coffee Stain Studios. Données tirées de [satisfactory.wiki.gg](https://satisfactory.wiki.gg) et du jeu. Affichage 3D : [three.js](https://threejs.org), licence MIT, © three.js authors.
 
@@ -25,18 +25,18 @@ Le raccourci affiche `dist/index.html` avec Edge, dans un profil à part : `%LOC
 - `src/catalog.ts` : éléments, dimensions, connecteurs. `src/model.ts` : tracé, collisions, édition (sans rendu). `src/view.ts` : volumes 3D. `src/main.ts` : éditeur et interface.
 
 Dimensions issues de satisfactory.wiki.gg. Noms français : documentation du jeu. Connecteurs : relevés dans les fichiers du jeu.
-Les usines du navigateur et celles du raccourci sont séparées : « Exporter » puis « Importer » les transfère, et permet d'en garder une copie.
+Les usines du navigateur et celles du raccourci sont séparées : « Exporter », « Fichier de l'usine », puis « Mes usines », « Importer un fichier » les transfère, et permet d'en garder une copie.
 
 ## Textures du jeu
 
 Absentes de la version publique, qui s'affiche en mode schéma. Une fois `src/game-assets.bin` généré depuis votre propre jeu, `npm run build` les intègre.
 
-La case « Textures du jeu » de la barre du haut affiche les modèles et textures du jeu ; décochée, elle revient au schéma. Le choix est mémorisé.
+La case « Textures du jeu » du menu « Affichage » affiche les modèles et textures du jeu ; décochée, elle revient au schéma. Le choix est mémorisé.
 `python -I tools/gen-textures.py <dossier du jeu>` les relit dans le jeu installé et régénère `src/game-assets.bin`, à relancer après une mise à jour du jeu si besoin. Ces fichiers appartiennent à Coffee Stain Studios : usage personnel, ne pas les diffuser.
 
 ## Blueprints
 
-« Blueprint », dans la barre du haut, enregistre une zone de l'usine dans les fichiers du jeu : choisir Mk.1 (32 m) ou Mk.2 (40 m), placer le cadre, donner un nom et choisir la partie. Ce qui dépasse du cadre est en rouge et n'est pas pris ; les fondations non plus. Recharger la partie dans le jeu pour voir le blueprint.
+« Blueprint du jeu », dans le menu « Exporter », enregistre une zone de l'usine dans les fichiers du jeu : choisir Mk.1 (32 m) ou Mk.2 (40 m), placer le cadre, donner un nom et choisir la partie. Ce qui dépasse du cadre est en rouge et n'est pas pris ; les fondations non plus. Recharger la partie dans le jeu pour voir le blueprint.
 
 Il faut ouvrir l'outil par le raccourci : il lance `desktop/pont.mjs`, seul à pouvoir écrire dans le dossier du jeu. Dans un navigateur ordinaire, les deux fichiers sont téléchargés, à placer soi-même dans `%LOCALAPPDATA%\FactoryGame\Saved\SaveGames\blueprints\<partie>`.
 
@@ -61,7 +61,7 @@ Si les ressources ou la place manquent, la production est réduite. Les éclats 
 
 « Préparer les stocks », au rez-de-chaussée, déclare ce qui arrive dans l'usine : objet, quantité par minute, nombre de conteneurs, côté du bâtiment. Les lignes s'y servent, dans la limite de ce qui arrive, et leurs produits redescendent dans d'autres conteneurs. Si l'intérieur est encombré, une liaison peut sortir par un mur et longer la façade.
 
-Les retouches faites à la main sur une ligne sont perdues quand elle est modifiée. « Ligne libre » crée une ligne hors de l'usine, sans réglages gardés. Les pompes nécessaires aux liaisons de liquides qui montent sont posées automatiquement sur les tuyaux verticaux ; il reste à les alimenter en électricité.
+Les retouches faites à la main sur une ligne sont perdues quand elle est modifiée. « Ligne libre », dans le menu « Ajouter », crée une ligne hors de l'usine, sans réglages gardés. Les pompes nécessaires aux liaisons de liquides qui montent sont posées automatiquement sur les tuyaux verticaux ; il reste à les alimenter en électricité.
 
 ## Connecteurs
 
